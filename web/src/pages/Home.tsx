@@ -234,7 +234,7 @@ export function Home() {
         <div>
           <h2>One key. Read‑only.<br />Incoming only.</h2>
           <p className="split-lede">
-            An organizer who shares a viewing key lets the page count donations as they arrive. The key cannot spend, and it does not show who gave.
+            An organizer who shares a viewing key lets the page count donations as they arrive. The key cannot spend, and it cannot name a donor who gave from a shielded balance.
           </p>
           <Link className="btn btn-secondary" to="/how-it-works#viewing-keys">How viewing keys work<Icon name="arrowRight" size={16} /></Link>
         </div>
