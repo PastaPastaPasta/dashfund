@@ -22,11 +22,14 @@ const tool = new URL('../../target/release/dashfund-donate', import.meta.url).pa
 try {
   let state = readState(role);
   if (!state) {
-    state = { role, address, assetLock: newKey() };
+    state = { role, address, text: arg('--text') ?? null, assetLock: newKey() };
     writeState(role, state);
     console.log(`created ${statePath(role)}`);
   }
   if (state.done) throw new Error(`donation ${name} was already sent`);
+  if (state.address !== address || (arg('--text') ?? null) !== (state.text ?? null)) {
+    throw new Error(`donation ${name} was started for another address or message; use a new name`);
+  }
   const save = () => writeState(role, state);
   const funded = arg('--funded');
   if (!state.assetLock.broadcast) {
@@ -46,8 +49,7 @@ try {
     '--lock-duffs', String(state.assetLock.creditDuffs),
     '--protocol', String(protocol),
   ];
-  const text = arg('--text');
-  if (text) args.push('--text', text);
+  if (state.text) args.push('--text', state.text);
   const transitionHex = execFileSync(tool, args, {
     env: { ...process.env, DASHFUND_LOCK_KEY: privateKeyHex(state.assetLock.wif) },
     encoding: 'utf8',
@@ -55,7 +57,14 @@ try {
     maxBuffer: 16 * 1024 * 1024,
   }).trim();
   console.log(`broadcasting a ${transitionHex.length / 2} byte transition`);
-  await sdk.stateTransitions.broadcastAndWait(StateTransition.fromHex(transitionHex));
+  const transition = StateTransition.fromHex(transitionHex);
+  try {
+    await sdk.stateTransitions.broadcastStateTransition(transition);
+  } catch (error) {
+    // A re-run after a lost response finds the asset lock consumed: the first broadcast landed.
+    if (!/already (been )?(consumed|used|completely used)|AssetLock.*Consumed/i.test(describeError(error))) throw error;
+  }
+  await sdk.stateTransitions.waitForAffectedState(transition);
   state.done = true;
   save();
   console.log(JSON.stringify({ donated: true, address: state.address }));

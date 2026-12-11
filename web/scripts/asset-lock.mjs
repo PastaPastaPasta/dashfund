@@ -26,6 +26,18 @@ async function insight(path, init) {
  * the same key controls. Records the txid in `lock` through `save` before broadcasting.
  */
 export async function broadcastAssetLock(lock, outpoint, save) {
+  if (lock.txid) {
+    const known = await fetch(`${INSIGHT_URL}/tx/${lock.txid}`);
+    if (known.ok) {
+      lock.broadcast = true;
+      save();
+      console.log(`asset lock already broadcast: ${lock.txid}`);
+      return;
+    }
+    if (lock.outpoint && lock.outpoint !== outpoint) {
+      throw new Error(`this asset lock was built from ${lock.outpoint}; re-run with that outpoint`);
+    }
+  }
   const [txid, voutText] = outpoint.split(':');
   const vout = Number(voutText);
   const privateKey = PrivateKey.fromWIF(lock.wif);
@@ -48,6 +60,7 @@ export async function broadcastAssetLock(lock, outpoint, save) {
     .sign(privateKey);
 
   lock.txid = tx.id;
+  lock.outpoint = outpoint;
   lock.creditDuffs = creditDuffs;
   save();
   await insight('/tx/send', {

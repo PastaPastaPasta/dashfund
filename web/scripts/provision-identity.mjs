@@ -25,6 +25,11 @@ if (!role || role.startsWith('--')) {
 }
 
 async function register(sdk, state) {
+  if (state.identityId && (await sdk.identities.fetch(state.identityId).catch(() => null))) {
+    state.registered = true;
+    writeState(role, state);
+    return;
+  }
   const height = await waitForChainLock(sdk, state.assetLock.txid);
   const proof = AssetLockProof.createChainAssetLockProof(height, new OutPoint(state.assetLock.txid, 0));
   const identityId = proof.createIdentityId();

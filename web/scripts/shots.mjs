@@ -1,7 +1,7 @@
-/** Screenshots of the built site: node scripts/shots.mjs <baseUrl> <outDir> [campaignId] */
+/** Screenshots of the built site: node scripts/shots.mjs <baseUrl> <outDir> [campaignId] [hiddenCampaignId] */
 import { chromium } from 'playwright-core';
 
-const [base, out, campaignId] = process.argv.slice(2);
+const [base, out, campaignId, hiddenId] = process.argv.slice(2);
 const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome' });
 const sizes = { desktop: { width: 1440, height: 900 }, narrow: { width: 900, height: 800 }, mobile: { width: 390, height: 844 } };
 const problems = [];
@@ -27,6 +27,16 @@ for (const scheme of ['light', 'dark']) {
       await page.click('.panel .button');
       await page.waitForSelector('dialog[open] .qr svg');
       await page.screenshot({ path: `${out}/donate-${name}-${scheme}.png` });
+    }
+    if (hiddenId && name === 'desktop') {
+      await page.goto(`${base}/#/`);
+      await page.waitForSelector('.chip-verified, .chip-plain, .notice', { timeout: 90_000 });
+      if (await page.locator(`a[href="#/f/${hiddenId}"]`).count()) problems.push(`${scheme}: ${hiddenId} is listed on the home page`);
+      await page.goto(`${base}/#/f/${hiddenId}`);
+      await page.waitForSelector('.panel .chip-verified, .panel .chip-plain', { timeout: 90_000 });
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: `${out}/hidden-${name}-${scheme}.png`, fullPage: true });
+      if (await page.locator('.panel .chip-verified').count()) problems.push(`${scheme}: ${hiddenId} shows a verified total`);
     }
     await context.close();
   }

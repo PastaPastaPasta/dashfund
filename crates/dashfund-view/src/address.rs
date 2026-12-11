@@ -32,9 +32,9 @@ pub struct ShieldedAddress {
 
 impl ShieldedAddress {
     pub fn parse(text: &str) -> Result<Self, Error> {
-        let (hrp, payload) = bech32::decode(text.trim()).map_err(|_| Error::InvalidAddress)?;
+        let (hrp, payload) = bech32::decode(text).map_err(|_| Error::InvalidAddress)?;
         if bech32::encode::<Bech32m>(hrp, &payload).ok().as_deref()
-            != Some(text.trim().to_ascii_lowercase().as_str())
+            != Some(text.to_ascii_lowercase().as_str())
         {
             return Err(Error::InvalidAddress);
         }

@@ -16,6 +16,8 @@ pub const FULL_VIEWING_KEY_SIZE: usize = 96;
 const COMPACT_NOTE_SIZE: usize = 52;
 const ENC_CIPHERTEXT_SIZE: usize = 104;
 const EPK_SIZE: usize = 32;
+const OUT_CIPHERTEXT_SIZE: usize = 80;
+const ENCRYPTED_NOTE_SIZE: usize = EPK_SIZE + ENC_CIPHERTEXT_SIZE + OUT_CIPHERTEXT_SIZE;
 
 pub fn incoming_viewing_key_from_bytes(bytes: &[u8]) -> Result<IncomingViewingKey, Error> {
     match bytes.len() {
@@ -64,7 +66,7 @@ impl CampaignView {
         let cmx = Option::from(ExtractedNoteCommitment::from_bytes(cmx))?;
         let nullifier: &[u8; 32] = nullifier.try_into().ok()?;
         let nullifier = Option::from(Nullifier::from_bytes(nullifier))?;
-        if encrypted_note.len() < EPK_SIZE + ENC_CIPHERTEXT_SIZE {
+        if encrypted_note.len() < ENCRYPTED_NOTE_SIZE {
             return None;
         }
         let epk: [u8; EPK_SIZE] = encrypted_note[..EPK_SIZE].try_into().ok()?;
@@ -80,11 +82,12 @@ impl CampaignView {
         let domain = OrchardDomain::<DashMemo>::for_nullifier(nullifier);
         let (note, recipient, memo): (_, _, [u8; MEMO_SIZE]) =
             try_note_decryption(&domain, &self.prepared, &output)?;
-        if recipient != self.address {
+        let credits = note.value().inner();
+        if recipient != self.address || credits == 0 {
             return None;
         }
         Some(Donation {
-            credits: note.value().inner(),
+            credits,
             memo: Memo::from_bytes(&memo),
         })
     }

@@ -79,6 +79,9 @@ fn a_donation_to_the_campaign_address_opens_with_its_amount_and_memo() {
         .unwrap();
     assert_eq!(donation.memo, Memo::Reference([9; 32]));
 
+    let nothing = encrypt(address.address, 0, &Memo::Text("spam".into()), 4);
+    assert!(view.open(&nothing.cmx, &nothing.nullifier, &nothing.encrypted_note).is_none());
+
     let empty = encrypt(address.address, 42, &Memo::Empty, 3);
     let donation = view
         .open(&empty.cmx, &empty.nullifier, &empty.encrypted_note)
@@ -116,7 +119,7 @@ fn notes_of_another_wallet_and_malformed_notes_do_not_open() {
     assert!(view.open(&note.cmx, &note.nullifier, &note.encrypted_note).is_none());
 
     let mine = encrypt(address.address, 10, &Memo::Empty, 2);
-    assert!(view.open(&mine.cmx, &mine.nullifier, &mine.encrypted_note[..100]).is_none());
+    assert!(view.open(&mine.cmx, &mine.nullifier, &mine.encrypted_note[..215]).is_none());
     assert!(view.open(&mine.cmx[..31], &mine.nullifier, &mine.encrypted_note).is_none());
     let mut tampered = mine.encrypted_note.clone();
     tampered[40] ^= 1;
@@ -145,6 +148,8 @@ fn addresses_round_trip_and_reject_other_kinds() {
     assert!(text.starts_with("tdash1z"));
     assert_eq!(ShieldedAddress::parse(&text).unwrap(), address);
     assert_eq!(ShieldedAddress::parse(&text.to_uppercase()).unwrap(), address);
+    assert_eq!(ShieldedAddress::parse(&format!(" {text}")).err(), Some(Error::InvalidAddress));
+    assert_eq!(ShieldedAddress::parse(&format!("{text}\n")).err(), Some(Error::InvalidAddress));
 
     let mainnet = encode_address(Network::Mainnet, &address.address);
     assert!(mainnet.starts_with("dash1z"));

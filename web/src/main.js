@@ -1,8 +1,11 @@
+import '@fontsource-variable/bricolage-grotesque';
+import '@fontsource-variable/figtree';
 import QRCode from 'qrcode';
 import { EvoSDK } from '@dashevo/evo-sdk';
 import init from './wasm/dashfund_view.js';
 import { CONTRACT_ID, CURATOR_ID, NETWORK, TESTNET } from './config.js';
-import { formatDash, listApprovals, listCampaigns, openView, scanDonations, toHex } from './lib/dashfund.js';
+import { formatDash, loadCampaigns, openView, scanDonations } from './lib/dashfund.js';
+import { decodeCache, encodeCache, mergeDonations, raised, settleSharedAddresses, toHex } from './lib/tally.js';
 
 const app = document.getElementById('app');
 const toastElement = document.getElementById('toast');
@@ -47,60 +50,44 @@ function safeUrl(value) {
   }
 }
 
+function linkedId() {
+  return /^#\/f\/([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(location.hash)?.[1] ?? null;
+}
+
 function readCache() {
   try {
-    const cached = JSON.parse(localStorage.getItem(CACHE_KEY));
-    if (cached && typeof cached.next === 'string' && cached.campaigns) return cached;
-  } catch {}
-  return { next: '0', campaigns: {} };
+    return decodeCache(localStorage.getItem(CACHE_KEY));
+  } catch {
+    return decodeCache(null);
+  }
 }
 
 function writeCache(next, fingerprints) {
-  const campaigns = {};
+  const entries = [];
   for (const [id, tally] of state.tallies) {
-    if (tally.status !== 'ready') continue;
-    campaigns[id] = {
-      fingerprint: fingerprints.get(id),
-      donations: tally.donations.map((donation) => ({
-        position: donation.position.toString(),
-        credits: donation.credits.toString(),
-        text: donation.text,
-        reference: donation.reference ? toHex(donation.reference) : null,
-      })),
-    };
+    if (tally.status === 'ready') entries.push({ id, fingerprint: fingerprints.get(id), donations: tally.donations });
   }
   try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ next: next.toString(), campaigns }));
+    localStorage.setItem(CACHE_KEY, encodeCache(next, entries));
   } catch {}
 }
 
-function mergeDonations(known, fresh) {
-  const byPosition = new Map(known.map((donation) => [donation.position, donation]));
-  for (const donation of fresh) byPosition.set(donation.position, donation);
-  return [...byPosition.values()].sort((a, b) => (a.position < b.position ? 1 : -1));
-}
-
 async function load() {
+  if (!CONTRACT_ID) throw new Error('no contract configured');
   await init();
   const sdk = TESTNET ? EvoSDK.testnetTrusted() : EvoSDK.mainnetTrusted();
   await sdk.connect();
 
-  const [campaigns, approvals] = await Promise.all([
-    listCampaigns(sdk, CONTRACT_ID, { testnet: TESTNET }),
-    CURATOR_ID ? listApprovals(sdk, CONTRACT_ID, CURATOR_ID) : null,
-  ]);
-  for (const campaign of campaigns) {
-    campaign.reviewed = approvals ? approvals.get(campaign.idHex) === toHex(campaign.addressBytes) : null;
-  }
-  state.campaigns = campaigns;
+  state.campaigns = settleSharedAddresses(
+    await loadCampaigns(sdk, CONTRACT_ID, { testnet: TESTNET, curatorId: CURATOR_ID, linkedId: linkedId() }),
+  );
 
   const cache = readCache();
-  const cachedNext = BigInt(cache.next);
   const views = new Map();
   const fresh = new Map();
   const fingerprints = new Map();
-  for (const campaign of campaigns) {
-    const view = openView(campaign);
+  for (const campaign of state.campaigns) {
+    const view = campaign.duplicate ? null : openView(campaign);
     if (!view) {
       state.tallies.set(campaign.id, { status: 'unverified', donations: [] });
       continue;
@@ -108,17 +95,9 @@ async function load() {
     const fingerprint = `${campaign.address}:${toHex(campaign.viewingKey)}`;
     fingerprints.set(campaign.id, fingerprint);
     views.set(campaign.id, view);
-    const cached = cache.campaigns[campaign.id];
+    const cached = cache.campaigns.get(campaign.id);
     if (cached?.fingerprint === fingerprint) {
-      state.tallies.set(campaign.id, {
-        status: 'pending',
-        donations: cached.donations.map((donation) => ({
-          position: BigInt(donation.position),
-          credits: BigInt(donation.credits),
-          text: donation.text,
-          reference: donation.reference,
-        })),
-      });
+      state.tallies.set(campaign.id, { status: 'pending', donations: cached.donations });
     } else {
       fresh.set(campaign.id, view);
       state.tallies.set(campaign.id, { status: 'pending', donations: [] });
@@ -128,13 +107,13 @@ async function load() {
   render();
 
   try {
-    if (fresh.size > 0 && cachedNext > 0n) {
-      const { donations } = await scanDonations(sdk, fresh, { from: 0n, to: cachedNext });
+    if (fresh.size > 0 && cache.next > 0n) {
+      const { donations } = await scanDonations(sdk, fresh, { from: 0n, to: cache.next });
       for (const [id, list] of donations) {
         state.tallies.get(id).donations = mergeDonations(state.tallies.get(id).donations, list);
       }
     }
-    const { donations, next } = await scanDonations(sdk, views, { from: cachedNext });
+    const { donations, next } = await scanDonations(sdk, views, { from: cache.next });
     for (const [id, list] of donations) {
       const tally = state.tallies.get(id);
       tally.donations = mergeDonations(tally.donations, list);
@@ -147,16 +126,12 @@ async function load() {
   render();
 }
 
-function raised(tally) {
-  return tally.donations.reduce((sum, donation) => sum + donation.credits, 0n);
-}
-
 function tallyBlock(campaign, { large = false } = {}) {
   const tally = state.tallies.get(campaign.id);
   const amount = h('div', { class: 'tally-amount' });
   const meta = h('div', { class: 'tally-meta' });
   const fill = h('span');
-  const block = h('div', { class: 'tally' }, amount, campaign.goal ? h('div', { class: 'bar' }, fill) : null, meta);
+  const block = h('div', { class: 'tally' }, amount, campaign.goal && tally.status !== 'unverified' ? h('div', { class: 'bar' }, fill) : null, meta);
 
   if (tally.status === 'pending' && tally.donations.length === 0) {
     amount.append(h('span', { class: 'skeleton' }, '0.00 DASH'));
@@ -164,7 +139,7 @@ function tallyBlock(campaign, { large = false } = {}) {
     return block;
   }
   if (tally.status === 'unverified') {
-    amount.append(h('small', {}, 'Total not published'));
+    amount.append(h('small', {}, campaign.duplicate ? 'Total not shown' : 'Total not published'));
     meta.append(h('span', { class: 'chip chip-plain' }, 'Not verified'));
     return block;
   }
@@ -174,15 +149,14 @@ function tallyBlock(campaign, { large = false } = {}) {
     return block;
   }
 
-  const total = raised(tally);
+  const total = raised(tally.donations);
   amount.append(formatDash(total), ' ', h('small', {}, campaign.goal ? `of ${formatDash(campaign.goal)} DASH` : 'DASH raised'));
-  if (campaign.goal) {
-    const percent = Number((total * 1000n) / campaign.goal) / 10;
-    requestAnimationFrame(() => { fill.style.width = `${Math.min(100, percent)}%`; });
-  }
+  if (campaign.goal) fill.style.width = `${Math.min(100, Number((total * 1000n) / campaign.goal) / 10)}%`;
   const count = tally.donations.length;
   meta.append(
-    h('span', { class: 'chip chip-verified', title: 'Anyone can check this total with the published viewing key' }, 'Verified'),
+    tally.status === 'failed'
+      ? h('span', { class: 'chip chip-caution', title: 'The latest donations could not be loaded' }, 'May be out of date')
+      : h('span', { class: 'chip chip-verified', title: 'Anyone can check this total with the published viewing key' }, 'Verified'),
     h('span', {}, count === 1 ? '1 donation' : `${count} donations`),
   );
   if (large && tally.status === 'pending') meta.append(h('span', {}, 'Checking for new ones'));
@@ -206,7 +180,7 @@ function renderHome() {
     list.append(h('div', { class: 'notice' }, h('strong', {}, 'Could not reach Dash Platform'),
       'Check your connection and reload the page.'));
   } else {
-    const listed = state.campaigns.filter((campaign) => campaign.reviewed !== false && !campaign.closed);
+    const listed = state.campaigns.filter((campaign) => campaign.reviewed !== false && !campaign.duplicate && !campaign.closed);
     if (listed.length === 0) {
       list.append(h('div', { class: 'notice' }, h('strong', {}, 'No fundraisers yet'), 'The first one will appear here.'));
     }
@@ -253,7 +227,7 @@ function donateDialog(campaign) {
       h('div', { class: 'address' }, campaign.address),
       h('ol', { class: 'steps' },
         h('li', {}, 'Pay from your shielded balance, so nothing links the gift to you.'),
-        h('li', {}, 'Add a message of up to 32 characters if you like. It is shown on this page.'),
+        h('li', {}, 'Add a short message if you like, up to 32 letters. It is shown on this page.'),
         h('li', {}, 'Your donation appears here about a minute after you send it.')),
       copy,
       h('button', { class: 'button button-quiet', type: 'button', onclick: () => dialog.close() }, 'Close')),
@@ -268,7 +242,9 @@ function ledger(campaign) {
   const tally = state.tallies.get(campaign.id);
   const rows = h('div', { class: 'ledger-rows' });
   if (tally.status === 'unverified') {
-    rows.append(h('div', { class: 'ledger-empty' }, 'The organizer has not published a viewing key, so donations to this fundraiser cannot be shown or checked.'));
+    rows.append(h('div', { class: 'ledger-empty' }, campaign.duplicate
+      ? 'This address already belongs to another fundraiser, so its donations are not shown here.'
+      : 'The organizer has not published a viewing key, so donations to this fundraiser cannot be shown or checked.'));
   } else if (tally.donations.length === 0) {
     rows.append(h('div', { class: 'ledger-empty' },
       tally.status === 'pending' ? h('span', { class: 'skeleton' }, 'Checking donations on Dash Platform')
@@ -310,9 +286,9 @@ function renderCampaign(id) {
       state.phase === 'failed' ? 'Check your connection and reload the page.' : 'It may have been removed by its organizer.'));
     return;
   }
-  const cover = safeUrl(campaign.imageUrl);
   const link = safeUrl(campaign.link);
   const note = campaign.closed ? 'This fundraiser is closed.'
+    : campaign.duplicate ? 'This address already belongs to another fundraiser. Check who you are giving to.'
     : campaign.reviewed === false ? 'This fundraiser has not been reviewed. Only give if you know the organizer.'
       : 'Donations go straight to the organizer. Nothing is deducted.';
   app.replaceChildren(
@@ -321,24 +297,28 @@ function renderCampaign(id) {
       h('div', { class: 'page-main' },
         h('h1', {}, campaign.title),
         h('p', { class: 'lede' }, campaign.summary),
-        cover ? h('img', { class: 'cover', src: cover, alt: '', referrerpolicy: 'no-referrer', loading: 'lazy' }) : null,
         h('div', { class: 'story' }, campaign.story),
         link ? h('a', { class: 'story-link', href: link, rel: 'noopener noreferrer', target: '_blank' }, link) : null,
         ledger(campaign)),
       h('aside', { class: 'panel' },
         tallyBlock(campaign, { large: true }),
         h('p', { class: 'panel-note' }, note),
-        h('button', { class: 'button', type: 'button', disabled: campaign.closed, onclick: () => donateDialog(campaign) }, 'Donate privately'))),
+        h('button', { class: 'button', type: 'button', disabled: campaign.closed || campaign.duplicate, onclick: () => donateDialog(campaign) }, 'Donate privately'))),
   );
 }
 
 function render() {
-  const match = /^#\/f\/([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(location.hash);
-  if (match) renderCampaign(match[1]);
+  const id = linkedId();
+  if (id) renderCampaign(id);
   else renderHome();
 }
 
 window.addEventListener('hashchange', () => {
+  const id = linkedId();
+  if (id && state.phase === 'ready' && !state.campaigns.some((campaign) => campaign.id === id)) {
+    location.reload();
+    return;
+  }
   render();
   window.scrollTo(0, 0);
 });
