@@ -9,7 +9,7 @@ import { Dialog } from '@/components/Dialog';
 import { DonateDialog } from '@/components/DonateDialog';
 import { Figure } from '@/components/Figure';
 import { Icon } from '@/components/Icon';
-import { Redacted } from '@/components/Redacted';
+import { Anonymous } from '@/components/Anonymous';
 import { useToast } from '@/components/Toast';
 import { APP_NAME, CONTACT_EMAIL } from '@/config';
 import { source } from '@/data';
@@ -129,7 +129,7 @@ function Words({ tally }: { tally: Tally }) {
               <div>
                 <p className="words-text">{donation.text}</p>
                 <p className="words-meta">
-                  <Redacted seed={donation.position} />
+                  <Anonymous />
                   <span className="num">{formatDashShort(donation.credits)} DASH</span>
                   {donation.at ? <span>{timeAgo(donation.at)}</span> : null}
                 </p>
@@ -212,7 +212,7 @@ function Recent({ tally }: { tally: Tally }) {
           {tally.donations.slice(0, 6).map((donation) => (
             <li key={donation.position.toString()}>
               <span className="recent-who">
-                <Redacted seed={donation.position} />
+                <Anonymous />
                 {donation.at ? <span className="muted">{timeAgo(donation.at)}</span> : null}
               </span>
               <strong className="num">{formatDashShort(donation.credits)} DASH</strong>

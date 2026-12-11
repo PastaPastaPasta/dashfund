@@ -1354,10 +1354,6 @@
 }
 
 @media (max-width: 700px) {
-  .words-meta .redacted {
-    max-width: 3.4em;
-  }
-
   .own {
     grid-template-columns: minmax(0, 1fr);
   }

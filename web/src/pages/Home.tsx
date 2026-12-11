@@ -5,7 +5,7 @@ import { CountNote } from '@/components/CountNote';
 import { Cover } from '@/components/Cover';
 import { Figure } from '@/components/Figure';
 import { Icon } from '@/components/Icon';
-import { Redacted } from '@/components/Redacted';
+import { Anonymous } from '@/components/Anonymous';
 import { Faq, Journey, KeyExplainer } from '@/components/Sections';
 import { APP_NAME } from '@/config';
 import { useCampaigns } from '@/data/hooks';
@@ -80,7 +80,7 @@ function HeroLedger({ campaign, tally }: { campaign: Campaign | null; tally: Tal
           )) : donations.slice(0, 3).map((donation) => (
             <li key={donation.position.toString()}>
               <span className="ledger-who">
-                <Redacted seed={donation.position} />
+                <Anonymous />
                 {donation.text ? <q>{donation.text}</q> : <span className="muted">gave</span>}
               </span>
               <span className="num">{formatDashShort(donation.credits)} DASH</span>
