@@ -21,7 +21,7 @@ export function CardTally({ campaign }: { campaign: Campaign }) {
       </div>
     );
   }
-  const loading = tally.status === 'pending' && tally.donations.length === 0;
+  const loading = tally.basis === 'none';
   const total = raised(tally.donations);
   const percent = campaign.goal ? Math.min(100, percentOf(total, campaign.goal)) : 0;
   return (

@@ -73,9 +73,13 @@ pnpm e2e           # browser tests against the sample-data build, desktop and ph
   visit shows them at once. Paying waits until the fundraiser has been read again.
 - What the browser just wrote is kept for two minutes, so a node that is one block behind
   cannot undo an edit or an approval on screen.
-- A published build carries a snapshot of the list and the pictures (`scripts/snapshot.mjs`),
-  which a first visit shows while the SDK downloads. Totals are never in it; they are always
-  counted in the browser.
+- A published build carries a snapshot of the list, the pictures and the totals counted when it
+  was built (`scripts/snapshot.mjs`). A first visit shows them at once and says they are the
+  published totals, then counts every fundraiser again from the start of the pool and shows
+  only what it counted. Published totals are never stored as counted, and a fundraiser whose
+  address or key changed since gets none. CI rebuilds the site every hour to keep them recent.
+- Counting runs on at least three workers, whatever the browser reports about its cores, and
+  asks for the next chunk of notes while it decrypts the current one.
 
 ## Scripts (`web/scripts`)
 
@@ -91,7 +95,7 @@ pnpm e2e           # browser tests against the sample-data build, desktop and ph
 | `delete-document.mjs` | Deletes a document its owner no longer wants |
 | `show.mjs [--donations]` | Lists fundraisers and what their keys open, read from the chain |
 | `scan-bench.mjs` | Times a full scan of the pool |
-| `snapshot.mjs <url> <dir>` | Writes the first-visit snapshot into a built site |
+| `snapshot.mjs <url> <dir>` | Writes the first-visit snapshot (list, pictures, totals) into a built site |
 | `testnet-smoke.mjs` | Closes, reopens, reports and re-approves a fundraiser on the live site |
 | `shots.mjs <url> <dir>` | Screenshots of the sample-data build |
 

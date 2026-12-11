@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { CampaignCard, CampaignCardSkeleton } from '@/components/CampaignCard';
+import { CountNote } from '@/components/CountNote';
 import { Cover } from '@/components/Cover';
 import { Icon } from '@/components/Icon';
 import { Redacted } from '@/components/Redacted';
@@ -8,7 +9,7 @@ import { Faq, Journey, KeyExplainer } from '@/components/Sections';
 import { APP_NAME } from '@/config';
 import { useCampaigns } from '@/data/hooks';
 import { tallyOf, useTallies } from '@/data/tallies';
-import type { Campaign, Donation } from '@/data/types';
+import type { Campaign, Donation, Tally } from '@/data/types';
 import { formatDash, formatDashShort, percentOf, timeAgo } from '@/lib/format';
 import { raised } from '@/lib/tally';
 
@@ -17,27 +18,28 @@ interface Recent {
   donation: Donation;
 }
 
-function useRecent(campaigns: Campaign[]): { recent: Recent[]; total: bigint; count: number; settled: boolean } {
+/** True when the tally is known: counted, published or without a key, rather than still unknown. */
+const known = (tally: Tally) => tally.status === 'unverified' || tally.basis !== 'none';
+
+function useRecent(campaigns: Campaign[]): { recent: Recent[]; total: bigint; count: number; settled: boolean; listed: Tally[] } {
   const tallies = useTallies();
   return useMemo(() => {
     const recent: Recent[] = [];
+    const listed = campaigns.map((campaign) => tallyOf(tallies, campaign));
     let total = 0n;
     let count = 0;
-    let settled = true;
-    for (const campaign of campaigns) {
-      const tally = tallyOf(tallies, campaign);
-      if (tally.status === 'pending' && tally.donations.length === 0) settled = false;
+    listed.forEach((tally, index) => {
       total += raised(tally.donations);
       count += tally.donations.length;
-      for (const donation of tally.donations) recent.push({ campaign, donation });
-    }
+      for (const donation of tally.donations) recent.push({ campaign: campaigns[index]!, donation });
+    });
     recent.sort((a, b) => (a.donation.position < b.donation.position ? 1 : -1));
-    return { recent: recent.slice(0, 12), total, count, settled };
+    return { recent: recent.slice(0, 12), total, count, settled: listed.every(known), listed };
   }, [campaigns, tallies]);
 }
 
-function HeroLedger({ campaign, donations }: { campaign: Campaign | null; donations: Donation[] }) {
-  if (!campaign) {
+function HeroLedger({ campaign, tally }: { campaign: Campaign | null; tally: Tally | null }) {
+  if (!campaign || !tally) {
     return (
       <div className="ledger" aria-hidden="true">
         <div className="ledger-cover"><div className="cover skeleton" /></div>
@@ -54,10 +56,12 @@ function HeroLedger({ campaign, donations }: { campaign: Campaign | null; donati
       </div>
     );
   }
+  const donations = tally.donations;
+  const unknown = !known(tally);
   const total = raised(donations);
   const percent = campaign.goal ? Math.min(100, percentOf(total, campaign.goal)) : 0;
   return (
-    <Link className="ledger" to={`/f/${campaign.id}`}>
+    <Link className="ledger" to={`/f/${campaign.id}`} aria-busy={unknown}>
       <div className="ledger-cover">
         <Cover campaign={campaign} eager />
         <span className="chip chip-overlay-verified"><Icon name="shield" />Verified</span>
@@ -65,12 +69,14 @@ function HeroLedger({ campaign, donations }: { campaign: Campaign | null; donati
       <div className="ledger-body">
         <p className="ledger-title">{campaign.title}</p>
         <p className="ledger-amount">
-          <strong className="num">{formatDashShort(total)} DASH</strong>
+          <strong className="num"><span className={unknown ? 'skeleton' : undefined}>{formatDashShort(total)} DASH</span></strong>
           {campaign.goal ? <span className="muted"> of {formatDashShort(campaign.goal)}</span> : null}
         </p>
-        <div className="progress" data-size="lg"><span style={{ width: `${Math.max(percent, total > 0n ? 2 : 0)}%` }} /></div>
+        <div className="progress" data-size="lg"><span style={{ width: `${unknown ? 0 : Math.max(percent, total > 0n ? 2 : 0)}%` }} /></div>
         <ul className="ledger-rows">
-          {donations.slice(0, 3).map((donation) => (
+          {unknown ? [0, 1, 2].map((row) => (
+            <li key={row}><span className="skeleton">anonymous donor</span><span className="skeleton">0.00 DASH</span></li>
+          )) : donations.slice(0, 3).map((donation) => (
             <li key={donation.position.toString()}>
               <span className="ledger-who">
                 <Redacted seed={donation.position} />
@@ -140,10 +146,11 @@ export function Home() {
   const { recent, total, count } = counted;
   const loading = query.isPending;
   const settled = !loading && counted.settled;
+  const countedNote = 'Counted in your browser from the fundraisers’ public viewing keys. Anyone can count it again.';
 
   const featured = useMemo(() => {
     const verified = listed.filter((campaign) => tallyOf(tallies, campaign).status !== 'unverified');
-    return verified.sort((a, b) => (tallies.get(b.id)?.donations.length ?? 0) - (tallies.get(a.id)?.donations.length ?? 0))[0] ?? null;
+    return verified.sort((a, b) => tallyOf(tallies, b).donations.length - tallyOf(tallies, a).donations.length)[0] ?? null;
   }, [listed, tallies]);
 
   return (
@@ -165,7 +172,7 @@ export function Home() {
           </ul>
         </div>
         <div className="hero-art">
-          <HeroLedger campaign={featured} donations={featured ? (tallies.get(featured.id)?.donations ?? []) : []} />
+          <HeroLedger campaign={featured} tally={featured ? tallyOf(tallies, featured) : null} />
         </div>
       </section>
 
@@ -174,7 +181,7 @@ export function Home() {
           <div className="stats-main">
             <p className="stats-label">Raised on {APP_NAME} so far</p>
             <p className="stats-total num"><span className={settled ? undefined : 'skeleton'}>{formatDash(total, 4)}</span> <small>DASH</small></p>
-            <p className="stats-note">Counted in your browser from the fundraisers’ public viewing keys. Anyone can count it again.</p>
+            <CountNote tallies={counted.listed} loading={loading} one={false} counted={countedNote} tone="night" />
           </div>
           <dl className="stats-side">
             <div><dt>Private donations</dt><dd className="num"><span className={settled ? undefined : 'skeleton'}>{count.toLocaleString('en-US')}</span></dd></div>

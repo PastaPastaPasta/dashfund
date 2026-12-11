@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthContext';
 import { signerOf } from '@/auth/session';
 import { CopyButton } from '@/components/CopyButton';
+import { CountNote } from '@/components/CountNote';
 import { Cover } from '@/components/Cover';
 import { Dialog } from '@/components/Dialog';
 import { DonateDialog } from '@/components/DonateDialog';
@@ -118,7 +119,7 @@ function Words({ tally }: { tally: Tally }) {
       {tally.status === 'unverified' ? (
         <div className="words-empty">Messages cannot be shown because this fundraiser has not published a viewing key.</div>
       ) : words.length === 0 ? (
-        <div className="words-empty">{tally.status === 'pending' ? <span className="skeleton">Looking for messages on Dash Platform</span> : 'No messages yet. Be the first to leave a few kind words with your donation.'}</div>
+        <div className="words-empty">{tally.basis === 'none' ? <span className="skeleton">Looking for messages on Dash Platform</span> : 'No messages yet. Be the first to leave a few kind words with your donation.'}</div>
       ) : (
         <ul className="words">
           {words.map((donation) => (
@@ -176,7 +177,11 @@ function VerifiedBox({ campaign, tally }: { campaign: Campaign; tally: Tally }) 
       </button>
       {open ? (
         <div className="vbox-body">
-          <p>The organizer published a read-only key for this address. Your browser used it just now to open every payment sent here and add them up. Nobody had to be trusted for the number above.</p>
+          {tally.status === 'ready' ? (
+            <p>The organizer published a read-only key for this address. Your browser used it just now to open every payment sent here and add them up. Nobody had to be trusted for the number above.</p>
+          ) : (
+            <p>The organizer published a read-only key for this address. Your browser uses it to open every payment sent here and add them up, so nobody has to be trusted for the total. {tally.basis === 'published' ? 'Until it finishes, the total shown is the one this site published.' : ''}</p>
+          )}
           <dl className="vbox-facts">
             <div><dt>Key fingerprint</dt><dd className="mono">{keyFingerprint(campaign.viewingKey)}</dd></div>
             <div><dt>Address</dt><dd className="mono" title={campaign.address}>{middle(campaign.address, 12, 8)}</dd></div>
@@ -193,7 +198,7 @@ function VerifiedBox({ campaign, tally }: { campaign: Campaign; tally: Tally }) 
 
 function Recent({ tally }: { tally: Tally }) {
   if (tally.status === 'unverified') return null;
-  const loading = tally.status === 'pending' && tally.donations.length === 0;
+  const loading = tally.basis === 'none';
   return (
     <div className="recent">
       <h3>Recent donations</h3>
@@ -220,8 +225,8 @@ function Recent({ tally }: { tally: Tally }) {
 
 function Sidebar({ campaign, tally, onDonate, onShare }: { campaign: Campaign; tally: Tally; onDonate(): void; onShare(): void }) {
   const total = raised(tally.donations);
-  const loading = tally.status === 'pending' && tally.donations.length === 0;
   const unverified = tally.status === 'unverified';
+  const loading = !unverified && tally.basis === 'none';
   const percent = campaign.goal ? percentOf(total, campaign.goal) : 0;
   return (
     <aside className="fside panel">
@@ -241,7 +246,7 @@ function Sidebar({ campaign, tally, onDonate, onShare }: { campaign: Campaign; t
         <div><dt>Funded</dt><dd className="num">{unverified || !campaign.goal ? '–' : <span className={loading ? 'skeleton' : undefined}>{percent >= 10 ? Math.floor(percent) : Math.floor(percent * 10) / 10}%</span>}</dd></div>
         <div><dt>Running</dt><dd className="num">{campaign.createdAt ? plural(daysRunning(campaign.createdAt), 'day') : '–'}</dd></div>
       </dl>
-      {tally.status === 'stale' ? <p className="fside-stale"><Icon name="alert" size={16} />The latest donations could not be loaded. This total may be out of date.</p> : null}
+      {unverified ? null : <CountNote tallies={[tally]} one counted="Counted in your browser from the published viewing key. Anyone can count it again." />}
       <button type="button" className="btn btn-lg btn-block" disabled={campaign.closed || campaign.duplicate} onClick={onDonate}>
         <Icon name="heart" size={20} />{campaign.closed ? 'This fundraiser is closed' : 'Donate privately'}
       </button>
@@ -450,7 +455,7 @@ export function Fundraiser() {
 
       <div className="fsticky">
         <div>
-          <strong className="num">{tally.status === 'unverified' ? 'Not verified' : `${formatDashShort(raised(tally.donations))} DASH`}</strong>
+          <strong className="num">{tally.status === 'unverified' ? 'Not verified' : <span className={tally.basis === 'none' ? 'skeleton' : undefined}>{formatDashShort(raised(tally.donations))} DASH</span>}</strong>
           <span className="muted">{campaign.goal && tally.status !== 'unverified' ? `of ${formatDashShort(campaign.goal)}` : ''}</span>
         </div>
         <button type="button" className="btn" disabled={campaign.closed || campaign.duplicate} onClick={() => setDonating(true)}>Donate privately</button>

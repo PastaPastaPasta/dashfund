@@ -26,7 +26,7 @@ export function HowItWorks() {
       <div className="container page narrow prose">
         <section id="viewing-keys">
           <h2>Viewing keys</h2>
-          <p>A shielded address comes with a set of keys. One of them, the incoming viewing key, can read payments arriving at the address and do nothing else. An organizer who publishes it lets every visitor’s browser count the donations for itself, so the total on the page is not something anyone has to take on trust.</p>
+          <p>A shielded address comes with a set of keys. One of them, the incoming viewing key, can read payments arriving at the address and do nothing else. An organizer who publishes it lets every visitor’s browser count the donations for itself, so the total on the page is not something anyone has to take on trust. Counting takes a few seconds on a first visit; until it is done, the page shows the totals this site last published and says that it is checking them.</p>
           <KeyExplainer />
           <div className="notice notice-caution">
             <Icon name="alert" />

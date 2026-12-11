@@ -31,7 +31,7 @@ export function About() {
 
       <section>
         <h2>What “Verified” means</h2>
-        <p>A verified fundraiser published an incoming viewing key. With it, anyone can count the donations arriving at the fundraiser’s address, and your browser does exactly that each time you open the page. The key cannot move money and never shows who it is paid to.</p>
+        <p>A verified fundraiser published an incoming viewing key. With it, anyone can count the donations arriving at the fundraiser’s address, and your browser does exactly that each time you open the page. On a first visit the page shows the totals this site last published while your browser counts them again, then replaces them with its own count. The key cannot move money and never shows who it is paid to.</p>
         <p><Link to="/how-it-works#viewing-keys">More about viewing keys</Link></p>
       </section>
 
