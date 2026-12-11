@@ -50,11 +50,11 @@ cat "${work}/pages/$file"
   let sha = SHA;
   let cwd;
   let fetched;
-  let unrelated = false;
+  let extra = {};
   const run = (...args) => {
     const output = join(work, 'output');
     rmSync(output, { force: true });
-    const result = spawnSync('bash', [script, ...args], { cwd, env: { ...process.env, PATH: `${join(work, 'bin')}:${process.env.PATH}`, GITHUB_REPOSITORY: 'owner/site', GITHUB_SHA: sha, GITHUB_OUTPUT: output, ...(fetched ? { PAGES_CHECKOUT: fetched } : {}), ...(unrelated ? { PUBLISH_UNRELATED: '1' } : {}) }, encoding: 'utf8' });
+    const result = spawnSync('bash', [script, ...args], { cwd, env: { ...process.env, PATH: `${join(work, 'bin')}:${process.env.PATH}`, GITHUB_REPOSITORY: 'owner/site', GITHUB_SHA: sha, GITHUB_OUTPUT: output, ...(fetched ? { PAGES_CHECKOUT: fetched } : {}), ...extra }, encoding: 'utf8' });
     expect(result.status, result.stderr).toBe(0);
     let decision = null;
     try {
@@ -110,11 +110,13 @@ cat "${work}/pages/$file"
       const other = git(['mktree'], `100644 blob ${unknown}\tversion.json\n`);
       writeFileSync(join(fetched, '.git', 'FETCH_HEAD'), `${git(['commit-tree', other, '-m', 'site'])}\t\tbranch 'gh-pages' of site\n`);
       expect(decide()).toBe('publish=false');
-      unrelated = true;
+      extra = { PUBLISH_UNRELATED: '0' };
+      expect(decide()).toBe('publish=false');
+      extra = { PUBLISH_UNRELATED: '1' };
       expect(decide()).toBe('publish=true');
     } finally {
       fetched = undefined;
-      unrelated = false;
+      extra = {};
     }
   });
 
@@ -130,6 +132,7 @@ cat "${work}/pages/$file"
     const tree = git('hash-object', '-t', 'tree', '-w', '/dev/null');
     const earlier = git('commit-tree', tree, '-m', 'earlier');
     const later = git('commit-tree', tree, '-p', earlier, '-m', 'later');
+    const aside = git('commit-tree', tree, '-p', earlier, '-m', 'aside');
     try {
       page('version.json', JSON.stringify({ commit: later }));
       sha = earlier;
@@ -137,9 +140,35 @@ cat "${work}/pages/$file"
       page('version.json', JSON.stringify({ commit: earlier }));
       sha = later;
       expect(decide()).toBe('publish=true');
+      // A checkout without the history, as a shallow clone is, reads it from the repository it is given.
+      const history = cwd;
+      cwd = undefined;
+      fetched = join(work, 'none');
+      mkdirSync(fetched);
+      spawnSync('git', ['init', '-q'], { cwd: fetched });
+      const site = (commit) => {
+        const version = spawnSync('git', ['hash-object', '-w', '--stdin'], { cwd: fetched, input: JSON.stringify({ commit }), encoding: 'utf8' }).stdout.trim();
+        const listing = spawnSync('git', ['mktree'], { cwd: fetched, input: `100644 blob ${version}\tversion.json\n`, encoding: 'utf8' }).stdout.trim();
+        const made = spawnSync('git', ['commit-tree', listing, '-m', 'site'], { cwd: fetched, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.org', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.org' } }).stdout.trim();
+        writeFileSync(join(fetched, '.git', 'FETCH_HEAD'), `${made}\t\tbranch 'gh-pages' of site\n`);
+      };
+      site(earlier);
+      expect(decide()).toBe('publish=false');
+      extra = { HISTORY_CHECKOUT: history };
+      expect(decide()).toBe('publish=true');
+      site(later);
+      sha = earlier;
+      expect(decide()).toBe('publish=false');
+      site(aside);
+      sha = later;
+      expect(decide()).toBe('publish=false');
+      extra = { HISTORY_CHECKOUT: history, PUBLISH_UNRELATED: '1' };
+      expect(decide()).toBe('publish=true');
     } finally {
       sha = SHA;
       cwd = undefined;
+      fetched = undefined;
+      extra = {};
     }
   });
 
