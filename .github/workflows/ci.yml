@@ -133,17 +133,51 @@ jobs:
           name: site
           path: site
       # Two runs of one commit can each carry a snapshot: a re-run must not replace newer totals with older ones.
+      # The published branch is read here, inside the one-at-a-time deploy, so a slow or cached site cannot hide what is there.
       - name: Check the published totals are not newer
         id: fresh
         if: steps.tip.outputs.publish == 'true'
         env:
-          SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+          GH_TOKEN: ${{ github.token }}
         run: |
-          ours=$(jq -e '.takenAt | numbers' site/snapshot.json 2> /dev/null) || ours=
-          theirs=$(curl -fsSL --max-time 30 "${SITE}snapshot.json?run=$GITHUB_RUN_ID" | jq -e '.takenAt | numbers' 2> /dev/null) || theirs=
-          if [ -n "$ours" ] && [ -n "$theirs" ] && [ "$(jq -n "$theirs > $ours")" = true ]; then
+          published() {
+            gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/$1?ref=gh-pages" 2> "$RUNNER_TEMP/gh-error" && return 0
+            grep -q '(HTTP 404)' "$RUNNER_TEMP/gh-error" && return 2
+            cat "$RUNNER_TEMP/gh-error" >&2
+            return 1
+          }
+          bundle() { grep -o 'assets/index-[^"]*\.js' | head -n 1 || true; }
+          skip() {
             echo "publish=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Not publishing: the site already carries totals taken at $theirs, newer than this build's $ours."
+            echo "::notice::Not publishing: $1"
+          }
+          ours=$(jq -e '.takenAt | numbers' site/snapshot.json 2> /dev/null) || ours=
+          status=0
+          snapshot=$(published snapshot.json) || status=$?
+          if [ "$status" = 2 ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          elif [ "$status" != 0 ]; then
+            skip "the published snapshot could not be read, so it could not be compared with this build's."
+            exit 0
+          fi
+          theirs=$(jq -e '.takenAt | numbers' <<< "$snapshot" 2> /dev/null) || theirs=
+          if [ -n "$ours" ] && [ -n "$theirs" ] && [ "$(jq -n "$theirs > $ours")" = true ]; then
+            skip "the site already carries totals taken at $theirs, newer than this build's $ours."
+          elif [ -z "$ours" ] && [ -n "$theirs" ]; then
+            # Without a snapshot, this build only replaces the published one if its code differs.
+            status=0
+            page=$(published index.html) || status=$?
+            if [ "$status" = 1 ]; then
+              skip "the published page could not be read, so this build without totals could not be compared with it."
+              exit 0
+            fi
+            mine=$(bundle < site/index.html)
+            if [ -n "$mine" ] && [ "$mine" = "$(bundle <<< "$page")" ]; then
+              skip "this build has no totals, and the site already carries the same code with totals taken at $theirs."
+            else
+              echo "publish=true" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
