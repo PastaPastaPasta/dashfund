@@ -1,4 +1,4 @@
-import { CREDITS_PER_DASH } from '@/config';
+import { CREDITS_PER_DASH, FIXTURE } from '@/config';
 import { fromHex, toHex } from '@/lib/bytes';
 import { isWebp, splitChunks } from '@/lib/image';
 import type { Found } from '@/lib/scan';
@@ -98,16 +98,18 @@ function fromDraft(draft: CampaignDraft): Pick<Campaign, 'title' | 'summary' | '
  * pool of notes that the real tally store counts, a chunk every `chunkMs`. With `published`,
  * the page first gets totals as a published snapshot would carry them, a little out of date.
  * The first `failures` reads of the pool fail. Reads from `holdFrom` on wait until the test
- * sets it to null.
+ * sets it to null. While `listFails` is set, reading the fundraisers fails.
  */
 interface RehearsalSettings {
   chunkMs: number;
   published: boolean;
   failures?: number;
   holdFrom?: number | null;
+  listFails?: boolean;
 }
 
-const REHEARSAL = (globalThis as { __dashfundRehearsal?: RehearsalSettings }).__dashfundRehearsal ?? null;
+// Only the sample-data build reads the test's settings; any other build never looks for them.
+const REHEARSAL = FIXTURE ? ((globalThis as { __dashfundRehearsal?: RehearsalSettings }).__dashfundRehearsal ?? null) : null;
 const POOL_SIZE = 9_101;
 const NOTE_CHUNK = 2048;
 let failuresLeft = REHEARSAL?.failures ?? 0;
@@ -181,6 +183,7 @@ export const fixtureSource: DataSource = {
   async listCampaigns(linkedId): Promise<CampaignList> {
     const all = await seed();
     await delay();
+    if (REHEARSAL?.listFails) throw new Error('the sample list is unreachable');
     const listed = all.filter((campaign) => campaign.reviewed || campaign.id === linkedId);
     return { campaigns: settleSharedAddresses(listed.map((campaign) => ({ ...campaign }))), curated: true };
   },
