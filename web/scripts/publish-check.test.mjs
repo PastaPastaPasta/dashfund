@@ -177,6 +177,13 @@ cat "${work}/pages/$file"
       sha = later;
       extra = { HISTORY_CHECKOUT: empty };
       expect(decide()).toBe('publish=true');
+      // A replacement ref in the checkout does not make a commit on another branch an ancestor.
+      git('replace', '--graft', aside, later);
+      site(later);
+      sha = aside;
+      expect(decide()).toBe('publish=false');
+      extra = { HISTORY_CHECKOUT: empty, PUBLISH_UNRELATED: '1' };
+      expect(decide()).toBe('publish=true');
     } finally {
       sha = SHA;
       cwd = undefined;

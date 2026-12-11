@@ -63,10 +63,13 @@ elif [ "$status" != 0 ]; then
 fi
 theirs=$(jq -r '.commit // empty' <<< "$version" 2> /dev/null || true)
 if [ "$theirs" != "$GITHUB_SHA" ]; then
-  # True when either repository shows the first commit to be an ancestor of the second. This one is only read.
+  # True when either repository shows the first commit to be an ancestor of the second, by the history as it was
+  # committed: replacement refs and grafts are left out. This repository is only read, and fetches nothing.
   before() {
+    local GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null
+    export GIT_NO_REPLACE_OBJECTS GIT_GRAFT_FILE
     { [ -n "${HISTORY_CHECKOUT:-}" ] && git -C "$HISTORY_CHECKOUT" merge-base --is-ancestor "$1" "$2" 2> /dev/null; } ||
-      GIT_NO_LAZY_FETCH=1 git merge-base --is-ancestor "$1" "$2" 2> /dev/null
+      GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL='' git merge-base --is-ancestor "$1" "$2" 2> /dev/null
   }
   if [[ ! $theirs =~ ^[0-9a-f]{40}$ ]]; then
     publish
