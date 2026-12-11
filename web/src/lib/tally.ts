@@ -52,13 +52,16 @@ export function decodeCache(text: string | null): TallyCache {
   try {
     const parsed = JSON.parse(text) as { next?: unknown; size?: unknown; campaigns?: Record<string, { fingerprint: unknown; donations: Record<string, unknown>[] }> };
     if (typeof parsed.next !== 'string' || !/^\d+$/.test(parsed.next) || typeof parsed.campaigns !== 'object' || !parsed.campaigns) return empty;
+    const next = BigInt(parsed.next);
+    const size = typeof parsed.size === 'string' && /^\d+$/.test(parsed.size) ? BigInt(parsed.size) : null;
+    if (size !== null && size < next) return empty;
     const campaigns = new Map<string, CachedTally>();
     for (const [id, entry] of Object.entries(parsed.campaigns)) {
       campaigns.set(id, {
         fingerprint: String(entry.fingerprint),
         donations: entry.donations.map((donation) => {
           const { position, credits, text: memo, commitment, at } = donation;
-          if (typeof position !== 'string' || !/^\d+$/.test(position)) throw new Error('bad position');
+          if (typeof position !== 'string' || !/^\d+$/.test(position) || (size !== null && BigInt(position) >= size)) throw new Error('bad position');
           if (typeof credits !== 'string' || !/^\d+$/.test(credits)) throw new Error('bad amount');
           if (typeof commitment !== 'string' || !/^[0-9a-f]{64}$/.test(commitment)) throw new Error('bad commitment');
           return {
@@ -71,8 +74,7 @@ export function decodeCache(text: string | null): TallyCache {
         }),
       });
     }
-    const size = typeof parsed.size === 'string' && /^\d+$/.test(parsed.size) ? BigInt(parsed.size) : null;
-    return { next: BigInt(parsed.next), size, campaigns };
+    return { next, size, campaigns };
   } catch {
     return empty;
   }

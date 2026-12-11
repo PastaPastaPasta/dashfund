@@ -26,9 +26,9 @@ describe('donation bookkeeping', () => {
     const donations: Donation[] = [
       { position: 9007199254740993n, credits: 18446744073709551615n, text: 'héllo', commitment: 'ab'.repeat(32), at: 1_800_000_000_000 },
     ];
-    const cache = decodeCache(encodeCache({ next: 4096n, size: 4100n, campaigns: new Map([['a', { fingerprint: 'f', donations }]]) }));
-    expect(cache.next).toBe(4096n);
-    expect(cache.size).toBe(4100n);
+    const cache = decodeCache(encodeCache({ next: 9007199254740992n, size: 9007199254740996n, campaigns: new Map([['a', { fingerprint: 'f', donations }]]) }));
+    expect(cache.next).toBe(9007199254740992n);
+    expect(cache.size).toBe(9007199254740996n);
     expect(cache.campaigns.get('a')).toEqual({ fingerprint: 'f', donations });
   });
 
@@ -48,9 +48,20 @@ describe('donation bookkeeping', () => {
     ];
     for (const text of bad) {
       const cache = decodeCache(text);
+      expect(cache.size).toBeNull();
       expect(cache.next).toBe(0n);
       expect(cache.campaigns.size).toBe(0);
     }
+  });
+
+  it('reads a cache that contradicts itself as empty: one that ends before it resumes, or holds a donation beyond its end', () => {
+    const donation = '{"position":"6","credits":"1","commitment":"' + '0'.repeat(64) + '"}';
+    const contradictory = [
+      '{"next":"8","size":"4","campaigns":{}}',
+      `{"next":"4","size":"4","campaigns":{"a":{"fingerprint":"f","donations":[${donation}]}}}`,
+    ];
+    for (const text of contradictory) expect(decodeCache(text)).toEqual({ next: 0n, size: null, campaigns: new Map() });
+    expect(decodeCache(`{"next":"4","size":"7","campaigns":{"a":{"fingerprint":"f","donations":[${donation}]}}}`).campaigns.get('a')?.donations).toHaveLength(1);
   });
 
   it('lets one fundraiser per address keep the total: reviewed first, then the earliest', () => {

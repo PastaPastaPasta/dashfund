@@ -38,10 +38,12 @@ export interface TallyProgress {
   counting: boolean;
   /** How far into the pool the slowest fundraiser has been counted. */
   tried: number;
-  /** How many notes the pool holds, or null when nothing says yet. */
+  /** How many notes the pool is known to hold, or null when nothing says yet. */
   size: number | null;
   /** False while `size` comes from an earlier visit or the published totals. */
   exact: boolean;
+  /** How many notes of the pool the totals counted here cover, once a count has completed. */
+  counted: number | null;
   /** When the published totals were taken, once they are known. */
   publishedAt: number | null;
   /** The last count failed; another starts after a short wait. */
@@ -97,6 +99,14 @@ export class TallyStore<V extends View = View> {
   private listeners = new Set<() => void>();
   /** How many notes of the pool every caught-up fundraiser has been tried against. */
   private seen = 0n;
+  /** The most notes the pool is known to hold, from what was stored, published or read. A count must reach it to complete. */
+  private floor = 0n;
+  /** Something besides a running count has said how big the pool is: what was stored or published, or a completed count. */
+  private sized = false;
+  /** True once a count has completed: `seen` is then where it ended. */
+  private completed = false;
+  /** Fundraisers were followed since the last pass took up its list. */
+  private unscanned = false;
   private cache = new Map<string, CachedTally>();
   /** The pool position the stored donations are complete up to. */
   private cacheAt = 0n;
@@ -104,9 +114,8 @@ export class TallyStore<V extends View = View> {
   private published: Published | null = null;
   /** Fundraisers passed to `track` while the decryption module loads. */
   private waiting = new Map<string, Campaign>();
-  private adopting: Promise<boolean | null> | null = null;
-  /** The pool's size: counted here when `exact`, otherwise the best guess from what was stored or published. */
-  private size: bigint | null = null;
+  private adopting: Promise<boolean> | null = null;
+  /** True once a count completes, until published totals show the pool reaches beyond it. */
   private exact = false;
   private running: Promise<void> | null = null;
   private queued: Promise<void> | null = null;
@@ -116,7 +125,7 @@ export class TallyStore<V extends View = View> {
   private timer: ReturnType<typeof setInterval> | null = null;
   private failures = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
-  private progressNow: TallyProgress = { counting: false, tried: 0, size: null, exact: false, publishedAt: null, failed: false };
+  private progressNow: TallyProgress = { counting: false, tried: 0, size: null, exact: false, counted: null, publishedAt: null, failed: false };
 
   constructor(private readonly deps: TallyDeps<V>) {}
 
@@ -148,12 +157,12 @@ export class TallyStore<V extends View = View> {
   private emit(): void {
     const behind = [...this.tracked.values()].filter((tracked) => !tracked.counted || this.running);
     const tried = behind.length > 0 ? behind.reduce((low, tracked) => (tracked.reached < low ? tracked.reached : low), behind[0]!.reached) : this.seen;
-    const size = this.size === null ? null : max(this.size, tried);
     this.progressNow = {
       counting: this.running !== null,
       tried: Number(tried),
-      size: size === null ? null : Number(size),
+      size: this.sized ? Number(this.floor) : null,
       exact: this.exact,
+      counted: this.completed ? Number(this.seen) : null,
       publishedAt: this.published?.at ?? null,
       failed: this.failures > 0,
     };
@@ -164,8 +173,9 @@ export class TallyStore<V extends View = View> {
     return BigInt(this.deps.noteChunk);
   }
 
-  private guess(size: bigint | null): void {
-    if (!this.exact && size !== null && size > 0n) this.size = this.size === null ? size : max(this.size, size);
+  private raise(size: bigint): void {
+    this.floor = max(this.floor, size);
+    this.sized ||= size > 0n;
   }
 
   private load(): void {
@@ -176,7 +186,7 @@ export class TallyStore<V extends View = View> {
       this.cacheAt = cache.next;
       this.seen = cache.next;
       this.cache = cache.campaigns;
-      this.guess(cache.size ?? cache.next);
+      this.raise(cache.size ?? cache.next);
     } catch {
       // No storage: every visit scans from the start.
     }
@@ -230,10 +240,19 @@ export class TallyStore<V extends View = View> {
   publish(published: Published): void {
     if (this.deps.samples) return;
     this.published = published;
-    this.guess(published.tallies.size ?? published.tallies.next);
+    const size = published.tallies.size ?? published.tallies.next;
+    const behind = this.exact && size > this.floor;
+    this.raise(size);
+    if (behind) {
+      this.exact = false;
+      for (const tracked of this.tracked.values()) {
+        if (this.get(tracked.id).status === 'ready') this.show(tracked, 'pending');
+      }
+    }
     for (const tracked of this.tracked.values()) this.offer(tracked);
     for (const campaign of this.waiting.values()) this.preview(campaign);
     this.emit();
+    if (behind && !this.running) void this.refresh();
   }
 
   /** Starts following these fundraisers. Safe to call again with the same ones. Never rejects. */
@@ -257,32 +276,31 @@ export class TallyStore<V extends View = View> {
         if (document.visibilityState === 'visible') void this.refresh();
       }, this.deps.refreshMs);
     }
-    const added = await this.adopt();
-    if (added !== null && (added || !this.running)) void this.refresh();
+    if ((await this.adopt()) && (this.unscanned || !this.running)) void this.refresh();
   }
 
   /**
    * Loads the decryption module, then follows the fundraisers waiting for it. Resolves to
-   * whether any of them is new, or to null when the module could not be loaded: the failure
-   * is then counted once, however many callers were waiting, and tried again later.
+   * whether the module loaded: when it did not, the failure is counted once, however many
+   * callers were waiting, and tried again later.
    */
-  private adopt(): Promise<boolean | null> {
+  private adopt(): Promise<boolean> {
     this.adopting ??= this.deps.ready().then(
       () => {
         this.adopting = null;
-        return this.follow();
+        this.follow();
+        return true;
       },
       () => {
         this.adopting = null;
         this.failed([...this.waiting.keys()]);
-        return null;
+        return false;
       },
     );
     return this.adopting;
   }
 
-  private follow(): boolean {
-    let added = false;
+  private follow(): void {
     const campaigns = [...this.waiting.values()];
     this.waiting.clear();
     for (const campaign of campaigns) {
@@ -315,10 +333,9 @@ export class TallyStore<V extends View = View> {
       this.tracked.set(campaign.id, tracked);
       this.show(tracked, 'pending');
       this.offer(tracked);
-      added = true;
+      this.unscanned = true;
     }
     this.emit();
-    return added;
   }
 
   /** Marks these fundraisers as not checked, if they were waiting on a count, and tries again after a wait. */
@@ -367,9 +384,9 @@ export class TallyStore<V extends View = View> {
     let position = from - (from % this.chunk);
     const ahead: Promise<ScanNote[]>[] = [];
     let next = position;
-    // Beyond the chunk that is needed next, only chunks the pool is believed to hold are asked for.
+    // Beyond the chunk that is needed next, only chunks the pool is known to hold are asked for.
     const request = () => {
-      while (ahead.length <= AHEAD && (until === null || next < until) && (ahead.length === 0 || next < (this.size ?? 0n))) {
+      while (ahead.length <= AHEAD && (until === null || next < until) && (ahead.length === 0 || next < this.floor)) {
         ahead.push(this.fetch(next));
         next += this.chunk;
       }
@@ -377,13 +394,14 @@ export class TallyStore<V extends View = View> {
     request();
     while (until === null || position < until) {
       const notes = await ahead.shift()!;
+      const end = position + BigInt(notes.length);
+      // The pool never shrinks: a chunk that ends short of what is known came from a node that is behind.
+      if (notes.length < this.deps.noteChunk && end < this.floor) throw new Error('the pool answered short of its known size');
+      this.floor = max(this.floor, end);
       // A full chunk means the pool goes on, so the next one is asked for while this one is read.
       if (notes.length === this.deps.noteChunk) request();
-      else if ((await Promise.allSettled(ahead.splice(0))).some((later) => later.status === 'fulfilled' && later.value.length > 0)) {
-        throw new Error('the pool answered short of notes it holds');
-      }
       const first = position < from ? Number(from - position) : 0;
-      const last = until !== null && position + BigInt(notes.length) > until ? Number(until - position) : notes.length;
+      const last = until !== null && end > until ? Number(until - position) : notes.length;
       const slice = notes.slice(first, last);
       const start = position + BigInt(first);
       const found = slice.length > 0 ? await this.deps.open(views, slice) : [];
@@ -400,30 +418,29 @@ export class TallyStore<V extends View = View> {
         tracked.reached = max(tracked.reached, tried);
       }
       this.emit();
-      position += BigInt(notes.length);
+      position = end;
       if (notes.length < this.deps.noteChunk) break;
     }
     return position > from ? position : from;
   }
 
   private async pass(): Promise<void> {
-    if (this.waiting.size > 0 && (await this.adopt()) === null) return;
+    if (this.waiting.size > 0 && !(await this.adopt())) return;
     const scanning = new Map(this.tracked);
+    this.unscanned = false;
     const current = () => [...scanning.values()].filter((tracked) => this.tracked.get(tracked.id) === tracked);
     try {
       const behind = [...new Set([...scanning.values()].map((tracked) => tracked.reached))].filter((reached) => reached < this.seen).sort((a, b) => (a < b ? -1 : 1));
       for (const start of behind) {
-        const group = new Map([...scanning].filter(([, tracked]) => tracked.reached === start));
-        const reached = await this.scan(group, start, this.seen);
-        // A node that is behind answers short. Stopping here keeps the gap from being skipped.
-        if (reached < this.seen) throw new Error('the pool answered short of what was already read');
+        await this.scan(new Map([...scanning].filter(([, tracked]) => tracked.reached === start)), start, this.seen);
       }
       const end = await this.scan(scanning, this.seen, null);
-      // The pool never shrinks: a count that ends below a size already known came from a node that is behind.
-      if (this.size !== null && end < this.size) throw new Error('the pool answered short of its known size');
+      // What was published while this pass ran may reach further than it did.
+      if (end < this.floor) throw new Error('the pool answered short of its known size');
       this.seen = end;
-      this.size = end;
       this.exact = true;
+      this.sized = true;
+      this.completed = true;
       this.failures = 0;
       for (const tracked of current()) {
         tracked.counted = { donations: tracked.found, through: end };

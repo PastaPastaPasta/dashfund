@@ -321,11 +321,12 @@ describe('TallyStore', () => {
       await settle(new TallyStore(pool.deps()), [campaign('a', 1)]);
 
       const store = new TallyStore(pool.deps());
-      store.publish(published({ a: { fingerprint: 'address-1:01', donations: [gift(3, 70)] } }));
+      store.publish(published({ a: { fingerprint: 'address-1:01', donations: [gift(3, 70)] } }, 9n));
       await store.track([campaign('a', 1)]);
       expect(store.get('a')).toMatchObject({ basis: 'counted' });
       expect(total(store, 'a')).toBe(5n);
       await store.refresh();
+      expect(store.get('a')).toMatchObject({ status: 'ready', basis: 'counted' });
       expect(total(store, 'a')).toBe(5n);
     });
 
@@ -339,7 +340,7 @@ describe('TallyStore', () => {
       const store = new TallyStore(deps);
       await settle(store, [campaign('a', 1)]);
 
-      store.publish(published({ b: { fingerprint: 'address-2:02', donations: [gift(8, 99)] } }));
+      store.publish(published({ b: { fingerprint: 'address-2:02', donations: [gift(8, 99)] } }, 12n));
       pool.failures = Infinity;
       await settle(store, [campaign('a', 1), campaign('b', 2)]);
       expect(store.get('b')).toMatchObject({ status: 'stale', basis: 'published' });
@@ -430,9 +431,13 @@ describe('TallyStore', () => {
       const asked: number[] = [];
       pool.onOpen = () => void asked.push(pool.reads.length);
       const store = new TallyStore(pool.deps());
+      const sizes = new Set<number | null>();
+      store.subscribe(() => void (store.progress().exact || sizes.add(store.progress().size)));
       await settle(store, [campaign('a', 1)]);
       expect(pool.reads.slice(0, 3)).toEqual([0n, 4n, 8n]);
       expect(asked.slice(0, 3)).toEqual([2, 3, 3]);
+      expect([...sizes]).toEqual([null]);
+      expect(store.progress()).toMatchObject({ size: 9, exact: true });
     });
 
     it('does not skip a chunk that a lagging node answered short, even when the chunk after it was full', async () => {
@@ -556,7 +561,7 @@ describe('TallyStore', () => {
       expect(total(store, 'a')).toBe(5n);
       expect(shown.length).toBeGreaterThan(0);
       expect(shown.every((value) => value === 5n)).toBe(true);
-      expect(store.progress()).toMatchObject({ size: 4, failed: true });
+      expect(store.progress()).toMatchObject({ size: 8, counted: 4, failed: true });
       expect(decodeCache(pool.stored.get('tallies')!).campaigns.get('a')!.donations.map((donation) => donation.credits)).toEqual([5n]);
 
       failing = false;
@@ -564,6 +569,133 @@ describe('TallyStore', () => {
       expect(store.get('a').donations.map((donation) => donation.position)).toEqual([9n, 4n, 0n]);
       expect(total(store, 'a')).toBe(21n);
       expect(decodeCache(pool.stored.get('tallies')!).campaigns.get('a')!.donations.map((donation) => donation.credits)).toEqual([9n, 7n, 5n]);
+    });
+  });
+
+  describe('the size the pool is known to reach', () => {
+    const gift = (position: number, credits: number): Donation => ({ position: BigInt(position), credits: BigInt(credits), text: null, commitment: position.toString(16).padStart(64, '0'), at: null });
+    /** Holds the read of the chunk at `position` until released, then lets it answer or fail. */
+    const holding = (pool: Pool, position: bigint, fail = false) => {
+      const deps = pool.deps();
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const notes = async (at: bigint) => {
+        if (at === position) {
+          await held;
+          if (fail) throw new Error('offline');
+        }
+        return deps.notes(at);
+      };
+      return { deps: { ...deps, notes }, release: () => release() };
+    };
+    const positions = (store: TallyStore<FakeView>, id: string) => store.get(id).donations.map((donation) => donation.position);
+
+    it('does not complete a retry that ends below what a failed pass already read', async () => {
+      const pool = new Pool();
+      pool.pay(1, 5n);
+      pool.filler(3);
+      const deps = pool.deps();
+      let failing = false;
+      const store = new TallyStore({ ...deps, notes: async (position) => {
+        if (failing && position === 8n) throw new Error('offline');
+        return deps.notes(position);
+      } });
+      await settle(store, [campaign('a', 1)]);
+      pool.filler(2);
+      pool.pay(1, 7n);
+      pool.filler(2);
+      failing = true;
+      await store.refresh();
+      expect(store.progress().failed).toBe(true);
+      const stored = pool.stored.get('tallies');
+
+      failing = false;
+      pool.lag = 4;
+      await store.refresh();
+      expect(store.get('a')).toMatchObject({ status: 'ready', basis: 'counted' });
+      expect(positions(store, 'a')).toEqual([0n]);
+      expect(store.progress()).toMatchObject({ failed: true, counted: 4 });
+      expect(pool.stored.get('tallies')).toBe(stored);
+
+      pool.lag = null;
+      await store.refresh();
+      expect(positions(store, 'a')).toEqual([6n, 0n]);
+      expect(total(store, 'a')).toBe(12n);
+      expect(store.progress()).toMatchObject({ failed: false, counted: 9, size: 9, exact: true });
+      expect(decodeCache(pool.stored.get('tallies')!).size).toBe(9n);
+    });
+
+    it('counts again when published totals reach further than its own count, and shows them until it gets there', async () => {
+      const pool = new Pool();
+      pool.filler(4);
+      const store = new TallyStore(pool.deps());
+      await settle(store, [campaign('a', 1)]);
+      pool.filler(5);
+      pool.pay(2, 6n);
+      pool.filler(2);
+      pool.lag = 4;
+      store.publish({ at: 1, tallies: { next: 12n, size: 12n, campaigns: new Map([['b', { fingerprint: 'address-2:02', donations: [gift(9, 6)] }]]) } });
+      expect(store.get('a')).toMatchObject({ status: 'pending', basis: 'counted' });
+      expect(store.progress()).toMatchObject({ size: 12, exact: false, counted: 4 });
+
+      await store.track([campaign('a', 1), campaign('b', 2)]);
+      expect(store.get('b')).toMatchObject({ basis: 'published' });
+      await store.refresh();
+      expect(store.get('b')).toMatchObject({ status: 'stale', basis: 'published' });
+      expect(total(store, 'b')).toBe(6n);
+      expect(store.get('a')).toMatchObject({ status: 'stale', basis: 'counted' });
+      expect(store.progress()).toMatchObject({ failed: true, counted: 4 });
+
+      pool.lag = null;
+      await store.refresh();
+      expect(store.get('b')).toMatchObject({ status: 'ready', basis: 'counted' });
+      expect(positions(store, 'b')).toEqual([9n]);
+      expect(store.get('a')).toMatchObject({ status: 'ready', basis: 'counted' });
+      expect(store.progress()).toMatchObject({ size: 12, exact: true, failed: false, counted: 12 });
+    });
+
+    it('reports a chunk that answers short of the known size at once, without waiting for chunks read ahead', async () => {
+      const pool = new Pool();
+      pool.filler(12);
+      pool.short.add(0n);
+      const { deps, release } = holding(pool, 8n, true);
+      const store = new TallyStore(deps);
+      store.publish({ at: 1, tallies: { next: 12n, size: 12n, campaigns: new Map() } });
+      await store.track([campaign('a', 1)]);
+      await vi.waitFor(() => expect(store.progress()).toMatchObject({ counting: false, failed: true }), { timeout: 300 });
+      expect(pool.reads).toEqual([0n, 4n]);
+      expect(store.get('a').status).toBe('stale');
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+
+    it('says how far the completed count goes while a refresh reads further', async () => {
+      const pool = new Pool();
+      pool.filler(4);
+      const { deps, release } = holding(pool, 8n);
+      const store = new TallyStore(deps);
+      await settle(store, [campaign('a', 1)]);
+      pool.filler(9);
+      const refreshing = store.refresh();
+      await vi.waitFor(() => expect(store.progress().tried).toBe(8));
+      expect(store.progress()).toMatchObject({ counting: true, counted: 4, size: 8 });
+      release();
+      await refreshing;
+      expect(store.progress()).toMatchObject({ counting: false, counted: 13, size: 13 });
+    });
+
+    it('reads the pool once for fundraisers followed while the decryption module loads', async () => {
+      const pool = new Pool();
+      pool.filler(4);
+      let loaded!: () => void;
+      const module = new Promise<void>((resolve) => (loaded = resolve));
+      const store = new TallyStore({ ...pool.deps(), ready: () => module });
+      const tracking = [store.track([campaign('a', 1)]), store.track([campaign('b', 2)])];
+      loaded();
+      await Promise.all(tracking);
+      await vi.waitFor(() => expect([store.get('a').status, store.get('b').status]).toEqual(['ready', 'ready']));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(pool.reads).toEqual([0n, 4n]);
     });
   });
 
