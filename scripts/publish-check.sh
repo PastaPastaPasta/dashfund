@@ -7,10 +7,10 @@
 # Totals are complete up to the least `through` of their counts, or their `size` when they hold none.
 # The branch is read from the checkout $PAGES_CHECKOUT fetched it into, when that is set; otherwise
 # with gh, and from raw.githubusercontent.com when gh is missing or cannot read it.
-# A build of an ancestor of the published commit may not replace it. Publishing by hand
+# A build of an ancestor of the published commit never replaces it. Publishing by hand
 # ($PAGES_CHECKOUT set) also takes the published commit being an ancestor of this one, unless
 # $PUBLISH_UNRELATED is 1; CI, which has no history, relies on its tip-of-main check instead.
-# History is read from the repository at $HISTORY_CHECKOUT when that is set, else from this one.
+# History is read from the repository at $HISTORY_CHECKOUT when that is set, and from this one.
 set -euo pipefail
 
 # Prints the published file. Returns 2 when there is none, 1 when it could not be read.
@@ -63,11 +63,17 @@ elif [ "$status" != 0 ]; then
 fi
 theirs=$(jq -r '.commit // empty' <<< "$version" 2> /dev/null || true)
 if [ "$theirs" != "$GITHUB_SHA" ]; then
-  history() { git ${HISTORY_CHECKOUT:+-C "$HISTORY_CHECKOUT"} "$@" 2> /dev/null; }
-  if [[ ! $theirs =~ ^[0-9a-f]{40}$ ]] || history merge-base --is-ancestor "$theirs" "$GITHUB_SHA"; then
+  # True when either repository shows the first commit to be an ancestor of the second. This one is only read.
+  before() {
+    { [ -n "${HISTORY_CHECKOUT:-}" ] && git -C "$HISTORY_CHECKOUT" merge-base --is-ancestor "$1" "$2" 2> /dev/null; } ||
+      GIT_NO_LAZY_FETCH=1 git merge-base --is-ancestor "$1" "$2" 2> /dev/null
+  }
+  if [[ ! $theirs =~ ^[0-9a-f]{40}$ ]]; then
     publish
-  elif history merge-base --is-ancestor "$GITHUB_SHA" "$theirs"; then
+  elif before "$GITHUB_SHA" "$theirs"; then
     skip "the site already carries $theirs, which is later than $GITHUB_SHA."
+  elif before "$theirs" "$GITHUB_SHA"; then
+    publish
   elif [ -n "${PAGES_CHECKOUT:-}" ] && [ "${PUBLISH_UNRELATED:-}" != 1 ]; then
     skip "the site carries $theirs, and $GITHUB_SHA could not be shown to come after it. Set PUBLISH_UNRELATED=1 to publish over it."
   else

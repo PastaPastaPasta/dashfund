@@ -164,6 +164,19 @@ cat "${work}/pages/$file"
       expect(decide()).toBe('publish=false');
       extra = { HISTORY_CHECKOUT: history, PUBLISH_UNRELATED: '1' };
       expect(decide()).toBe('publish=true');
+      // When the history it was given could not be read, the checkout's own still counts, both ways.
+      const empty = join(work, 'empty');
+      mkdirSync(empty);
+      spawnSync('git', ['init', '-q', '--bare'], { cwd: empty });
+      cwd = history;
+      site(later);
+      sha = earlier;
+      extra = { HISTORY_CHECKOUT: empty, PUBLISH_UNRELATED: '1' };
+      expect(decide()).toBe('publish=false');
+      site(earlier);
+      sha = later;
+      extra = { HISTORY_CHECKOUT: empty };
+      expect(decide()).toBe('publish=true');
     } finally {
       sha = SHA;
       cwd = undefined;
