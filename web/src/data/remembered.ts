@@ -80,7 +80,7 @@ export function decodeSnapshot(text: string, keys: { listKey: string; talliesKey
     if (snapshot.version !== SNAPSHOT_VERSION || typeof snapshot.takenAt !== 'number' || !Number.isFinite(snapshot.takenAt)) return undefined;
     const list = snapshot.listKey === keys.listKey && typeof snapshot.list === 'string' ? decodeList(snapshot.list) : undefined;
     const tallies = snapshot.talliesKey === keys.talliesKey && typeof snapshot.tallies === 'string' ? decodeCache(snapshot.tallies) : undefined;
-    const published = tallies && tallies.campaigns.size > 0 ? { at: snapshot.takenAt, tallies } : undefined;
+    const published = tallies ? { at: snapshot.takenAt, tallies } : undefined;
     return { list, published };
   } catch {
     return undefined;

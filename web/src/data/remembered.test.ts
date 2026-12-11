@@ -58,11 +58,14 @@ describe('published snapshot', () => {
     });
   });
 
-  it('ignores totals written for another network or contract, and a snapshot without any', () => {
+  it('ignores totals written for another network or contract', () => {
     const other = decodeSnapshot(encodeSnapshot({ listKey: 'list-key', list: null, talliesKey: 'other', tallies, takenAt: 1 }), keys);
     expect(other).toEqual({ list: undefined, published: undefined });
-    const empty = decodeSnapshot(encodeSnapshot({ listKey: 'list-key', list: null, talliesKey: 'tallies-key', tallies: encodeCache({ next: 0n, size: null, campaigns: new Map() }), takenAt: 1 }), keys);
-    expect(empty?.published).toBeUndefined();
+  });
+
+  it('keeps the size of the pool from a snapshot that has no fundraiser totals', () => {
+    const empty = decodeSnapshot(encodeSnapshot({ listKey: 'list-key', list: null, talliesKey: 'tallies-key', tallies: encodeCache({ next: 8192n, size: 8539n, campaigns: new Map() }), takenAt: 5 }), keys);
+    expect(empty?.published).toEqual({ at: 5, tallies: { next: 8192n, size: 8539n, campaigns: new Map() } });
   });
 
   it('ignores a snapshot in the earlier format, or one that is not a snapshot', () => {
