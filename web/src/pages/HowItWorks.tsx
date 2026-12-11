@@ -31,7 +31,7 @@ export function HowItWorks() {
           <div className="notice notice-caution">
             <Icon name="alert" />
             <div>
-              <strong>Three things to know before publishing one.</strong> The key shows every payment the wallet’s shielded balance receives, not only donations to one address, and with them when the wallet spends and how much it keeps. Moving money out of the shielded balance to a regular Dash or Platform address is public, and the key shows it came from this wallet. So use a wallet kept for fundraising. And a key cannot be taken back once it is public.
+              <strong>Know this before publishing one.</strong> The key shows every payment the wallet’s shielded balance receives, not only donations to one address, and with them when the wallet spends and how much it keeps. Moving money into or out of the shielded balance from a regular Dash or Platform address is public, and the key shows it was this wallet. The key also shows which shielded addresses belong to the wallet, so anyone who has another of its addresses can tell it is the fundraiser’s. So use a wallet kept for fundraising. And a key cannot be taken back once it is public.
             </div>
           </div>
         </section>
