@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Builds the site and publishes it to the gh-pages branch of <remote> (default: origin).
-# The same thing CI does when main changes; this is for publishing from a checkout.
+# The same thing CI does when main changes; this is for publishing from a checkout. Like CI, it
+# leaves the site alone when scripts/publish-check.sh says the build would replace a better one.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 remote=${1:-origin}
 url=$(git remote get-url "$remote")
 slug=${url#*github.com[:/]}
 slug=${slug%.git}
+export GITHUB_REPOSITORY=$slug
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -20,8 +22,8 @@ port=4391
 preview=$!
 trap 'kill "$preview" 2>/dev/null || true; rm -rf "$work"' EXIT
 for _ in $(seq 50); do curl -fs "http://localhost:$port/${slug#*/}/" >/dev/null && break; sleep 0.2; done
-# A count must cover the pool the published snapshot covers; without one to read, any count will do.
-minimum=$(curl -fsSL "https://raw.githubusercontent.com/$slug/gh-pages/snapshot.json" 2> /dev/null | jq -er '.tallies | fromjson | .size // .next' 2> /dev/null) || minimum=
+# A count must reach as far as the published totals do; without them, any count will do.
+minimum=$(./scripts/publish-check.sh --coverage) || minimum=
 [[ $minimum =~ ^[0-9]+$ ]] || minimum=
 (cd web && DASHFUND_BASE="/${slug#*/}/" SNAPSHOT_MINIMUM=$minimum node scripts/snapshot.mjs "http://localhost:$port/${slug#*/}/" "$work/site") || { rm -rf "$work/site/snapshot" "$work/site/snapshot.json"; echo "no snapshot: first visits wait for the network" >&2; }
 kill "$preview" 2>/dev/null || true
@@ -29,6 +31,11 @@ cp "$work/site/index.html" "$work/site/404.html"
 touch "$work/site/.nojekyll"
 jq -n --arg commit "$(git rev-parse HEAD)" '{commit: $commit}' > "$work/site/version.json"
 revision=$(git rev-parse --short HEAD)
+GITHUB_SHA=$(git rev-parse HEAD) GITHUB_OUTPUT="$work/check" ./scripts/publish-check.sh "$work/site"
+if ! grep -qx 'publish=true' "$work/check"; then
+  echo "not publishing $revision" >&2
+  exit 0
+fi
 git -C "$work/site" init -q -b gh-pages
 git -C "$work/site" add --all
 git -C "$work/site" commit -q -m "deploy: $revision"

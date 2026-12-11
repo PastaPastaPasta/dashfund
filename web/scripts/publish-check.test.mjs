@@ -1,0 +1,101 @@
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+const script = new URL('../../scripts/publish-check.sh', import.meta.url).pathname;
+const SHA = 'a'.repeat(40);
+const gift = (position, credits) => ({ position: String(position), credits: String(credits), text: null, commitment: '0'.repeat(64), at: 1 });
+const snapshot = (size, rows, takenAt) =>
+  JSON.stringify({ version: 2, talliesKey: 'k', takenAt, tallies: JSON.stringify({ size: String(size), campaigns: Object.fromEntries(Object.entries(rows).map(([id, [through, ...donations]]) => [id, { fingerprint: 'f', through: String(through), donations }])) }) });
+
+describe('publish-check.sh', () => {
+  let work;
+  beforeEach(() => {
+    work = mkdtempSync(join(tmpdir(), 'publish-check-'));
+    mkdirSync(join(work, 'bin'));
+    mkdirSync(join(work, 'pages'));
+    mkdirSync(join(work, 'site'));
+    // Serves the gh-pages branch from `pages`, or fails as GitHub does when the file is missing or the API is down.
+    writeFileSync(
+      join(work, 'bin', 'gh'),
+      `#!/usr/bin/env bash
+[ -e "${work}/down" ] && { echo "gh: Server Error (HTTP 502)" >&2; exit 1; }
+file=\${4#repos/*/contents/}
+file=\${file%%\\?*}
+[ -f "${work}/pages/$file" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+cat "${work}/pages/$file"
+`,
+    );
+    chmodSync(join(work, 'bin', 'gh'), 0o755);
+  });
+  afterEach(() => rmSync(work, { recursive: true, force: true }));
+
+  const page = (name, text) => writeFileSync(join(work, 'pages', name), text);
+  const ours = (text) => writeFileSync(join(work, 'site', 'snapshot.json'), text);
+  const run = (...args) => {
+    const output = join(work, 'output');
+    rmSync(output, { force: true });
+    const result = spawnSync('bash', [script, ...args], { env: { ...process.env, PATH: `${join(work, 'bin')}:${process.env.PATH}`, GITHUB_REPOSITORY: 'owner/site', GITHUB_SHA: SHA, GITHUB_OUTPUT: output }, encoding: 'utf8' });
+    expect(result.status, result.stderr).toBe(0);
+    let decision = null;
+    try {
+      decision = readFileSync(output, 'utf8').trim();
+    } catch {
+      // `--coverage` writes no decision.
+    }
+    return { decision, stdout: result.stdout.trim() };
+  };
+  const decide = () => run(join(work, 'site')).decision;
+
+  it('publishes a first site, and any build of another commit', () => {
+    expect(decide()).toBe('publish=true');
+    page('version.json', JSON.stringify({ commit: 'b'.repeat(40) }));
+    expect(decide()).toBe('publish=true');
+  });
+
+  it('does not publish when the site cannot be read', () => {
+    writeFileSync(join(work, 'down'), '');
+    expect(decide()).toBe('publish=false');
+  });
+
+  it('publishes another build of the same commit only with later totals complete over at least as much of the pool', () => {
+    page('version.json', JSON.stringify({ commit: SHA }));
+    expect(decide()).toBe('publish=false');
+    ours(snapshot(2048, { a: [2048, gift(0, 5)] }, 20));
+    expect(decide()).toBe('publish=true');
+    page('snapshot.json', snapshot(2048, { a: [2048, gift(0, 5)] }, 10));
+    expect(decide()).toBe('publish=true');
+    page('snapshot.json', snapshot(2048, { a: [2048, gift(0, 5)] }, 30));
+    expect(decide()).toBe('publish=false');
+    page('snapshot.json', snapshot(4096, {}, 10));
+    expect(decide()).toBe('publish=false');
+  });
+
+  it('keeps a snapshot complete over 2,048 notes over a later one whose size is 2,048 but whose totals stop at 2,047', () => {
+    page('version.json', JSON.stringify({ commit: SHA }));
+    page('snapshot.json', snapshot(2048, { a: [2048, gift(0, 5)], b: [2048, gift(2047, 7)] }, 10));
+    ours(snapshot(2048, { a: [2047, gift(0, 5)] }, 20));
+    const { decision, stdout } = run(join(work, 'site'));
+    expect(decision).toBe('publish=false');
+    expect(stdout).toContain('complete over 2048 notes');
+    expect(stdout).toContain('complete over 2047 notes');
+  });
+
+  it('treats a published snapshot in the earlier format as having no totals', () => {
+    page('version.json', JSON.stringify({ commit: SHA }));
+    page('snapshot.json', JSON.stringify({ version: 2, talliesKey: 'k', takenAt: 10, tallies: JSON.stringify({ next: '8192', size: '9000', campaigns: { a: { fingerprint: 'f', donations: [] } } }) }));
+    ours(snapshot(2048, { a: [2048] }, 5));
+    expect(decide()).toBe('publish=true');
+    expect(run('--coverage').stdout).toBe('');
+  });
+
+  it('prints how far the published totals are complete', () => {
+    expect(run('--coverage').stdout).toBe('');
+    page('snapshot.json', snapshot(2048, { a: [2048], b: [2047] }, 10));
+    expect(run('--coverage').stdout).toBe('2047');
+    page('snapshot.json', snapshot(9000, {}, 10));
+    expect(run('--coverage').stdout).toBe('9000');
+  });
+});

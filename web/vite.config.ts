@@ -9,5 +9,5 @@ export default defineConfig({
   build: { target: 'es2022', chunkSizeWarningLimit: 16000 },
   worker: { format: 'es' },
   optimizeDeps: { exclude: ['@dashevo/evo-sdk'] },
-  test: { include: ['src/**/*.test.ts', 'src/**/*.test.tsx'], environment: 'node' },
+  test: { include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'scripts/**/*.test.mjs'], environment: 'node' },
 });

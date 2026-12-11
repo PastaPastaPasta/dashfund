@@ -80,7 +80,7 @@ jobs:
           VITE_SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
         run: pnpm exec vite build
       # Without a snapshot the site still works: a first visit waits for the network and counts from scratch.
-      # A count must cover the pool the published snapshot covers; without one to read, any count will do.
+      # A count must reach as far as the published totals do; without them, any count will do.
       - name: Snapshot the list and the totals
         working-directory: web
         continue-on-error: true
@@ -89,9 +89,9 @@ jobs:
           DASHFUND_BASE: /${{ github.event.repository.name }}/
           GH_TOKEN: ${{ github.token }}
         run: |
-          minimum=$(gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/snapshot.json?ref=gh-pages" 2> /dev/null | jq -er '.tallies | fromjson | .size // .next' 2> /dev/null) || minimum=
+          minimum=$(../scripts/publish-check.sh --coverage) || minimum=
           [[ $minimum =~ ^[0-9]+$ ]] || minimum=
-          echo "published pool size: ${minimum:-none}"
+          echo "published totals reach: ${minimum:-none}"
           pnpm exec vite preview --port 4391 --strictPort > /dev/null 2>&1 &
           for _ in $(seq 50); do curl -fs "http://localhost:4391$DASHFUND_BASE" > /dev/null && break; sleep 0.2; done
           SNAPSHOT_MINIMUM=$minimum node scripts/snapshot.mjs "http://localhost:4391$DASHFUND_BASE" dist || { rm -rf dist/snapshot dist/snapshot.json; echo "::warning::no snapshot: first visits wait for the network"; }
@@ -142,7 +142,7 @@ jobs:
         with:
           name: site
           path: site
-      # A new commit always goes out; another build of the published commit only with newer totals that cover as much.
+      # A new commit always goes out; another build of the published commit only with newer totals complete over as much.
       # The published branch is read here, inside the one-at-a-time deploy, so a slow or cached site cannot hide what is there.
       - name: Check this build does not replace a better one
         id: fresh

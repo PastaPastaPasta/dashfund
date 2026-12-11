@@ -1,27 +1,39 @@
 #!/usr/bin/env bash
 # Decides whether the site built in <dir> may replace the one on the gh-pages branch of
-# $GITHUB_REPOSITORY: a build of another commit always may; another build of the same commit
-# only when its snapshot has totals that cover at least as much of the pool and were taken later.
-# Writes publish=true or publish=false to $GITHUB_OUTPUT, and a notice saying why not.
+# $GITHUB_REPOSITORY: a build of another commit than $GITHUB_SHA always may; another build of the
+# same commit only when its snapshot has totals complete over at least as much of the pool, taken
+# later. Writes publish=true or publish=false to $GITHUB_OUTPUT, and a notice saying why not.
+#   publish-check.sh --coverage   prints how far the published totals are complete, or nothing.
+# Totals are complete up to the least `through` of their counts, or their `size` when they hold none.
+# The branch is read with gh, or without it from raw.githubusercontent.com.
 set -euo pipefail
-site=$1
 
 # Prints the published file. Returns 2 when there is none, 1 when it could not be read.
 published() {
-  local error
+  local error status=1
   error=$(mktemp)
-  if gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/$1?ref=gh-pages" 2> "$error"; then
-    rm -f "$error"
-    return 0
+  if command -v gh > /dev/null; then
+    gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/$1?ref=gh-pages" 2> "$error" && status=0
+  else
+    curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/gh-pages/$1" 2> "$error" && status=0
   fi
-  local status=1
-  grep -q '(HTTP 404)' "$error" && status=2
-  [ "$status" = 2 ] || cat "$error" >&2
+  if [ "$status" != 0 ]; then
+    grep -Eq '\(HTTP 404\)|error: 404' "$error" && status=2
+    [ "$status" = 2 ] || cat "$error" >&2
+  fi
   rm -f "$error"
   return "$status"
 }
-# The pool size and time of a snapshot's totals, or nothing when it has none.
-totals() { jq -er '[(.tallies | fromjson | .size // .next | tonumber), (.takenAt | numbers)] | @tsv' 2> /dev/null || true; }
+# How far a snapshot's totals are complete and when they were taken, or nothing when it has none.
+totals() { jq -er '[(.tallies | fromjson | [.size, (.campaigns[] | .through)] | map(tonumber) | min), (.takenAt | numbers)] | @tsv' 2> /dev/null || true; }
+
+if [ "${1:-}" = --coverage ]; then
+  snapshot=$(published snapshot.json 2> /dev/null) || exit 0
+  totals <<< "$snapshot" | cut -f1
+  exit 0
+fi
+
+site=$1
 publish() { echo "publish=true" >> "$GITHUB_OUTPUT"; }
 skip() {
   echo "publish=false" >> "$GITHUB_OUTPUT"
@@ -58,10 +70,10 @@ if [ -z "$theirs" ]; then
   publish
   exit 0
 fi
-read -r our_size our_time <<< "$ours"
-read -r their_size their_time <<< "$theirs"
-if [ "$(jq -n "$our_size >= $their_size and $our_time > $their_time")" = true ]; then
+read -r our_coverage our_time <<< "$ours"
+read -r their_coverage their_time <<< "$theirs"
+if [ "$(jq -n "$our_coverage >= $their_coverage and $our_time > $their_time")" = true ]; then
   publish
 else
-  skip "the site already carries $GITHUB_SHA with totals over $their_size notes taken at $their_time; this build's cover $our_size notes, taken at $our_time."
+  skip "the site already carries $GITHUB_SHA with totals complete over $their_coverage notes, taken at $their_time; this build's are complete over $our_coverage notes, taken at $our_time."
 fi
