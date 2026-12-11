@@ -4,13 +4,11 @@ test.describe('Home page', () => {
   test('renders hero, featured ledger, totals, shelves, and testnet notice', async ({ page }) => {
     await page.goto('/');
 
-    // Testnet notice bar
     const testnetBar = page.getByRole('note');
     await expect(testnetBar).toBeVisible();
     await expect(testnetBar).toContainText('Test network.');
     await expect(testnetBar).toContainText('Fundraisers here are examples and the DASH is test money.');
 
-    // Hero
     await expect(page.getByRole('heading', { level: 1, name: 'Give without a name. Raise with proof.' })).toBeVisible();
     await expect(page.locator('.hero-actions').getByRole('link', { name: 'Start a fundraiser' })).toHaveAttribute('href', '/start');
     await expect(page.locator('.hero-actions').getByRole('link', { name: 'Explore fundraisers' })).toHaveAttribute('href', '/explore');
@@ -28,10 +26,8 @@ test.describe('Home page', () => {
     await expect(page.locator('.stats-side')).toContainText('40');
     await expect(page.locator('.stats-side')).toContainText('8');
 
-    // Ticker of latest donations
     await expect(page.getByLabel('Latest donations')).toBeVisible();
 
-    // Featured shelves
     await expect(page.getByRole('heading', { level: 2, name: 'Support a project' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: 'Help someone in need' })).toBeVisible();
     await expect(page.locator('a.ccard')).toHaveCount(6);

@@ -14,7 +14,7 @@ import { source } from '@/data';
 import { useCampaign, useOrganizer } from '@/data/hooks';
 import { useTally } from '@/data/tallies';
 import { countable } from '@/data/tallystore';
-import { CATEGORY_LABEL, REPORT_REASONS, REPORT_REASON_LABEL, type Campaign, type Donation, type ReportReason, type Tally } from '@/data/types';
+import { CATEGORY_LABEL, REPORT_REASONS, REPORT_REASON_LABEL, type Campaign, type ReportReason, type Tally } from '@/data/types';
 import { describeError } from '@/lib/errors';
 import { daysRunning, formatDash, formatDashShort, formatDate, middle, percentOf, plural, timeAgo } from '@/lib/format';
 import { raised } from '@/lib/tally';
@@ -45,9 +45,10 @@ function ReviewChip({ campaign }: { campaign: Campaign }) {
     return <span className="chip chip-caution"><Icon name="alert" />{campaign.review?.stale ? 'Changed since review' : 'Not reviewed yet'}</span>;
   }
   const review = campaign.review;
+  const hasKey = countable(campaign);
   const checks: [boolean, string][] = [
     [true, 'A reviewer read this fundraiser and found it within the rules.'],
-    [countable(campaign), countable(campaign) ? 'The address belongs to the published viewing key. Your browser checks this again before you donate.' : 'No viewing key is published, so the total cannot be counted.'],
+    [hasKey, hasKey ? 'The address belongs to the published viewing key. Your browser checks this again before you donate.' : 'No viewing key is published, so the total cannot be counted.'],
     [Boolean(review?.ownershipChecked), 'The organizer proved they can read payments to this address.'],
     [Boolean(review?.identityChecked), 'A reviewer spoke with the organizer.'],
     [Boolean(review?.evidenceChecked), 'A reviewer saw evidence for what the fundraiser says.'],
@@ -108,10 +109,6 @@ function Spending({ campaign }: { campaign: Campaign }) {
   );
 }
 
-function when(donation: Donation): string | null {
-  return donation.at ? timeAgo(donation.at) : null;
-}
-
 function Words({ tally }: { tally: Tally }) {
   const words = tally.donations.filter((donation) => donation.text);
   return (
@@ -132,7 +129,7 @@ function Words({ tally }: { tally: Tally }) {
                 <p className="words-meta">
                   <Redacted seed={donation.position} />
                   <span className="num">{formatDashShort(donation.credits)} DASH</span>
-                  {when(donation) ? <span>{when(donation)}</span> : null}
+                  {donation.at ? <span>{timeAgo(donation.at)}</span> : null}
                 </p>
               </div>
             </li>
@@ -210,7 +207,7 @@ function Recent({ tally }: { tally: Tally }) {
             <li key={donation.position.toString()}>
               <span className="recent-who">
                 <Redacted seed={donation.position} />
-                {when(donation) ? <span className="muted">{when(donation)}</span> : null}
+                {donation.at ? <span className="muted">{timeAgo(donation.at)}</span> : null}
               </span>
               <strong className="num">{formatDashShort(donation.credits)} DASH</strong>
             </li>

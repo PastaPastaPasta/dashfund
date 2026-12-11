@@ -23,7 +23,7 @@ function useRecent(campaigns: Campaign[]): { recent: Recent[]; total: bigint; co
     const recent: Recent[] = [];
     let total = 0n;
     let count = 0;
-    let settled = campaigns.length > 0;
+    let settled = true;
     for (const campaign of campaigns) {
       const tally = tallyOf(tallies, campaign);
       if (tally.status === 'pending' && tally.donations.length === 0) settled = false;
@@ -138,12 +138,12 @@ export function Home() {
   );
   const counted = useRecent(listed);
   const { recent, total, count } = counted;
-  const settled = counted.settled || (!query.isPending && listed.length === 0);
   const loading = query.isPending;
+  const settled = !loading && counted.settled;
 
   const featured = useMemo(() => {
     const verified = listed.filter((campaign) => tallyOf(tallies, campaign).status !== 'unverified');
-    return [...verified].sort((a, b) => (tallies.get(b.id)?.donations.length ?? 0) - (tallies.get(a.id)?.donations.length ?? 0))[0] ?? null;
+    return verified.sort((a, b) => (tallies.get(b.id)?.donations.length ?? 0) - (tallies.get(a.id)?.donations.length ?? 0))[0] ?? null;
   }, [listed, tallies]);
 
   return (

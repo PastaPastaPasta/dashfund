@@ -1,20 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import { tallyStore } from '@/data/tallies';
+import { countable } from '@/data/tallystore';
 import type { Campaign } from '@/data/types';
 import { utf8Length } from '@/lib/bytes';
 import { dashDecimal, formatDash, parseDash } from '@/lib/format';
-import { keyFingerprint, openView, useViewerReady } from '@/lib/viewer';
+import { checkView, keyFingerprint, useViewerReady } from '@/lib/viewer';
 import { CopyButton } from './CopyButton';
 import { Dialog } from './Dialog';
 import { Icon } from './Icon';
 
 const PRESETS = ['0.1', '0.5', '1', '5'];
 /** What every wallet can carry in a shielded payment's memo. */
-export const MESSAGE_BYTES = 32;
+const MESSAGE_BYTES = 32;
 
 /** The link a wallet opens to pay `address`: the amount in DASH and the message as the payment's memo. */
-export function paymentLink(address: string, credits: bigint | null, message: string): string {
+function paymentLink(address: string, credits: bigint | null, message: string): string {
   const query: string[] = [];
   if (credits && credits > 0n) query.push(`amount=${dashDecimal(credits)}`);
   if (message.trim()) query.push(`memo=${encodeURIComponent(message.trim())}`);
@@ -38,7 +39,7 @@ export function DonateDialog({ campaign, checked, checkFailed, onRetry, open, on
   const [qr, setQr] = useState('');
   const [showQr, setShowQr] = useState(false);
 
-  const credits = choice === 'other' ? parseDash(other) : parseDash(choice);
+  const credits = parseDash(choice === 'other' ? other : choice);
   const amountError = choice === 'other' && other.trim() !== '' && (!credits || credits <= 0n);
   const messageBytes = utf8Length(message.trim());
   const messageTooLong = messageBytes > MESSAGE_BYTES;
@@ -46,13 +47,11 @@ export function DonateDialog({ campaign, checked, checkFailed, onRetry, open, on
   const ready = checked && Boolean(credits && credits > 0n) && !messageTooLong;
 
   const viewerReady = useViewerReady();
+  const hasKey = countable(campaign);
   const check = useMemo(() => {
-    if (!viewerReady || !campaign.viewingKey || campaign.duplicate) return null;
-    const opened = openView(campaign.viewingKey, campaign.address);
-    if ('error' in opened) return null;
-    opened.view.free();
-    return keyFingerprint(campaign.viewingKey);
-  }, [campaign, viewerReady]);
+    if (!viewerReady || !hasKey || !campaign.viewingKey) return null;
+    return checkView(campaign.viewingKey, campaign.address) === null ? keyFingerprint(campaign.viewingKey) : null;
+  }, [campaign, hasKey, viewerReady]);
 
   useEffect(() => {
     if (!open) return;
@@ -104,7 +103,7 @@ export function DonateDialog({ campaign, checked, checkFailed, onRetry, open, on
               <button type="button" className="link-btn" onClick={onRetry}>Try again</button>
             </div>
           </div>
-        ) : !viewerReady && campaign.viewingKey && !campaign.duplicate ? (
+        ) : !viewerReady && hasKey ? (
           <div className="notice"><Icon name="shield" /><div><span className="skeleton">Checking that the address belongs to this fundraiser’s viewing key, in your browser</span></div></div>
         ) : check ? (
           <div className="notice notice-ok">

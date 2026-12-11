@@ -8,12 +8,10 @@
  * SCALE (default 0.1) multiplies the sample amounts. ONLY (comma-separated slugs) limits the run.
  */
 import { execFile } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 import dashcore from '@dashevo/dashcore-lib';
-import { StateTransition } from '@dashevo/evo-sdk';
 import { broadcastAssetLock, newKey, privateKeyHex, waitForChainLock } from './asset-lock.mjs';
-import { INSIGHT_URL, NETWORK, arg, connect, describeError, readState, sleep, writeState } from './lib.mjs';
+import { INSIGHT_URL, NETWORK, arg, broadcastShieldedTransition, connect, describeError, readSamples, readState, sleep, writeState } from './lib.mjs';
 
 const { PrivateKey, Transaction } = dashcore;
 const run = promisify(execFile);
@@ -25,8 +23,7 @@ const SHIELD_FEE_DUFFS = 164_140;
 const LOCK_FEE_DUFFS = 500;
 const PROVERS = 3;
 
-const source = readFileSync(new URL('../src/data/samples.ts', import.meta.url), 'utf8');
-const samples = JSON.parse(source.slice(source.indexOf('= [') + 2, source.lastIndexOf(']') + 1));
+const samples = readSamples();
 const only = process.env.ONLY?.split(',');
 
 function plan() {
@@ -111,17 +108,7 @@ try {
     const args = ['--address', donation.address, '--lock-txid', donation.lock.txid, '--lock-height', String(height), '--lock-duffs', String(donation.lock.creditDuffs), '--protocol', String(protocol)];
     if (donation.text) args.push('--text', donation.text);
     const { stdout } = await run(tool, args, { env: { ...process.env, DASHFUND_LOCK_KEY: privateKeyHex(donation.lock.wif) }, maxBuffer: 16 * 1024 * 1024 });
-    const transition = StateTransition.fromHex(stdout.trim());
-    let landedEarlier = false;
-    try {
-      await sdk.stateTransitions.broadcastStateTransition(transition);
-    } catch (error) {
-      // A re-run after a lost response finds the asset lock used: the first send landed.
-      // This run's transition is a different one (fresh randomness), so there is nothing to wait for.
-      if (!/already (been )?(consumed|used|completely used)|AssetLock.*Consumed/i.test(describeError(error))) throw error;
-      landedEarlier = true;
-    }
-    if (!landedEarlier) await sdk.stateTransitions.waitForAffectedState(transition);
+    await broadcastShieldedTransition(sdk, stdout.trim());
     donation.done = true;
     save();
     console.log(`sent ${donation.duffs / 1e8} DASH to ${donation.slug}${donation.text ? ` "${donation.text}"` : ''}`);

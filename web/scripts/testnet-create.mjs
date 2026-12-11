@@ -6,35 +6,27 @@
  *
  * <role> names the state file of the identity that will own it (see provision-identity.mjs).
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { chromium } from 'playwright-core';
-import { readState } from './lib.mjs';
+import { existsSync } from 'node:fs';
+import { launchBrowser, readSamples, readState, signInWithKey } from './lib.mjs';
 
 const [base, role, slug] = process.argv.slice(2);
 const state = readState(role);
-const samplesSource = readFileSync(new URL('../src/data/samples.ts', import.meta.url), 'utf8');
-const samples = JSON.parse(samplesSource.slice(samplesSource.indexOf('= [') + 2, samplesSource.lastIndexOf(']') + 1));
-const sample = samples.find((entry) => entry.slug === slug);
+const sample = readSamples().find((entry) => entry.slug === slug);
 if (!state?.identityId || !sample) {
   console.error('usage: testnet-create.mjs <baseUrl> <role> <sampleSlug>');
   process.exit(2);
 }
 const scale = Number(process.env.SCALE ?? 1);
 const scaled = (amount) => String(Math.round(amount * scale * 1e6) / 1e6);
-const key = state.keys.find((entry) => entry.id === 2).wif;
 const picture = new URL(`../public/samples/${slug}.webp`, import.meta.url).pathname;
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome' });
+const browser = await launchBrowser();
 const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
 page.on('pageerror', (error) => console.error('page error:', error.message));
 try {
   await page.goto(`${base}/start`);
   await page.getByRole('button', { name: 'Sign in now' }).click();
-  await page.getByRole('button', { name: 'Other ways to sign in' }).click();
-  await page.getByLabel('Identity ID').fill(state.identityId);
-  await page.getByLabel('High-level authentication key').fill(key);
-  await page.getByRole('button', { name: 'Sign in with this key' }).click();
-  await page.waitForSelector('.account-trigger', { timeout: 120_000 });
+  await signInWithKey(page, state);
 
   await page.getByRole('button', { name: sample.kind === 'project' ? 'A project' : 'Someone in need' }).click();
   await page.getByRole('textbox', { name: /^Title/ }).fill(sample.title);

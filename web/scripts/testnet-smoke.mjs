@@ -4,12 +4,11 @@
  * The organizer closes and reopens their fundraiser, the reporter reports it, the reviewer
  * sees the report and approves the changes, and a signed-out visitor sees it listed again.
  */
-import { chromium } from 'playwright-core';
-import { readState } from './lib.mjs';
+import { launchBrowser, readState, signInWithKey } from './lib.mjs';
 
 const [base, organizerRole, reporterRole, reviewerRole, title] = process.argv.slice(2);
 const WAIT = { timeout: 180_000 };
-const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome' });
+const browser = await launchBrowser();
 const steps = [];
 const step = (name) => {
   steps.push(name);
@@ -23,15 +22,7 @@ async function visitor(role) {
     throw new Error(`page error: ${error.message}`);
   });
   await page.goto(`${base}/`);
-  if (role) {
-    const state = readState(role);
-    await page.locator('header').getByRole('button', { name: 'Sign in', exact: true }).click();
-    await page.getByRole('button', { name: 'Other ways to sign in' }).click();
-    await page.getByLabel('Identity ID').fill(state.identityId);
-    await page.getByLabel('High-level authentication key').fill(state.keys.find((entry) => entry.id === 2).wif);
-    await page.getByRole('button', { name: 'Sign in with this key' }).click();
-    await page.waitForSelector('.account-trigger', WAIT);
-  }
+  if (role) await signInWithKey(page, readState(role), WAIT);
   return { context, page };
 }
 

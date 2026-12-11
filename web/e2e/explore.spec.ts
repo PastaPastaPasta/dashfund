@@ -63,7 +63,6 @@ test.describe('Explore page', () => {
     await expect(page).toHaveURL(/sort=donations/);
     await expect(titles.first()).toHaveText('Rebuild the flooded reading room in Barangay Lahug');
 
-    // Back to Newest
     await page.getByLabel('Sort by').selectOption('new');
     await expect(page).not.toHaveURL(/sort=/);
     await expect(titles.first()).toHaveText('A Dash point of sale for market vendors in Accra');
@@ -109,4 +108,19 @@ test.describe('Explore page', () => {
     await expect(search).toHaveValue('luna');
     await expect(page.locator('a.ccard')).toHaveCount(1);
   });
+});
+
+test('two filter changes in the same moment both apply', async ({ page }) => {
+  await page.goto('/explore');
+  await expect(page.locator('a.ccard')).toHaveCount(8);
+  await page.evaluate(() => {
+    (document.querySelector('[aria-label="Kind"] button:nth-child(2)') as HTMLButtonElement).click();
+    const select = document.querySelector('.filter-select select') as HTMLSelectElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
+    setter.call(select, 'animals');
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await expect(page).toHaveURL(/kind=project/);
+  await expect(page).toHaveURL(/category=animals/);
+  await expect(page.getByRole('heading', { name: 'Nothing matches those filters' })).toBeVisible();
 });
