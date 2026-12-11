@@ -1,0 +1,127 @@
+use js_sys::Uint8Array;
+use wasm_bindgen::prelude::*;
+
+use crate::address::{encode_address, Network, ShieldedAddress};
+use crate::memo::Memo;
+use crate::message::MessageBox;
+use crate::view::{incoming_viewing_key_from_bytes, CampaignView};
+
+fn js_error(error: impl std::fmt::Display) -> JsError {
+    JsError::new(&error.to_string())
+}
+
+#[wasm_bindgen(js_name = "isShieldedAddress")]
+pub fn is_shielded_address(text: &str, testnet: bool) -> bool {
+    let expected = if testnet { Network::Testnet } else { Network::Mainnet };
+    ShieldedAddress::parse(text).is_ok_and(|address| address.network == expected)
+}
+
+#[wasm_bindgen(js_name = "toIncomingViewingKey")]
+pub fn to_incoming_viewing_key(viewing_key: &[u8]) -> Result<Uint8Array, JsError> {
+    let ivk = incoming_viewing_key_from_bytes(viewing_key).map_err(js_error)?;
+    Ok(Uint8Array::from(ivk.to_bytes().as_slice()))
+}
+
+#[wasm_bindgen(js_name = "addressAt")]
+pub fn address_at(viewing_key: &[u8], index: u32, testnet: bool) -> Result<String, JsError> {
+    let ivk = incoming_viewing_key_from_bytes(viewing_key).map_err(js_error)?;
+    let network = if testnet { Network::Testnet } else { Network::Mainnet };
+    Ok(encode_address(network, &ivk.address_at(index)))
+}
+
+#[wasm_bindgen]
+pub struct Donation {
+    credits: u64,
+    memo: Memo,
+}
+
+#[wasm_bindgen]
+impl Donation {
+    #[wasm_bindgen(getter)]
+    pub fn credits(&self) -> u64 {
+        self.credits
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn text(&self) -> Option<String> {
+        match &self.memo {
+            Memo::Text(text) => Some(text.clone()),
+            _ => None,
+        }
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn reference(&self) -> Option<Uint8Array> {
+        match &self.memo {
+            Memo::Reference(reference) => Some(Uint8Array::from(reference.as_slice())),
+            _ => None,
+        }
+    }
+}
+
+#[wasm_bindgen(js_name = "CampaignView")]
+pub struct WasmCampaignView(CampaignView);
+
+#[wasm_bindgen(js_class = "CampaignView")]
+impl WasmCampaignView {
+    #[wasm_bindgen(constructor)]
+    pub fn new(viewing_key: &[u8], address: &str) -> Result<WasmCampaignView, JsError> {
+        let address = ShieldedAddress::parse(address).map_err(js_error)?;
+        CampaignView::new(viewing_key, &address)
+            .map(WasmCampaignView)
+            .map_err(js_error)
+    }
+
+    pub fn open(&self, cmx: &[u8], nullifier: &[u8], encrypted_note: &[u8]) -> Option<Donation> {
+        self.0
+            .open(cmx, nullifier, encrypted_note)
+            .map(|donation| Donation {
+                credits: donation.credits,
+                memo: donation.memo,
+            })
+    }
+}
+
+#[wasm_bindgen]
+pub struct Message {
+    commitment: [u8; 32],
+    payload: Vec<u8>,
+}
+
+#[wasm_bindgen]
+impl Message {
+    #[wasm_bindgen(getter)]
+    pub fn commitment(&self) -> Uint8Array {
+        Uint8Array::from(self.commitment.as_slice())
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn payload(&self) -> Uint8Array {
+        Uint8Array::from(self.payload.as_slice())
+    }
+}
+
+#[wasm_bindgen(js_name = "MessageBox")]
+pub struct WasmMessageBox(MessageBox);
+
+#[wasm_bindgen(js_class = "MessageBox")]
+impl WasmMessageBox {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        message_key: &[u8],
+        contract_id: &[u8],
+        document_type_name: &str,
+        recipient_identity_id: &[u8],
+    ) -> Result<WasmMessageBox, JsError> {
+        MessageBox::new(message_key, contract_id, document_type_name, recipient_identity_id)
+            .map(WasmMessageBox)
+            .map_err(js_error)
+    }
+
+    pub fn open(&self, entry: &[u8]) -> Option<Message> {
+        self.0.open(entry).map(|message| Message {
+            commitment: message.commitment,
+            payload: message.payload,
+        })
+    }
+}

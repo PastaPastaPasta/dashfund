@@ -1,0 +1,24 @@
+[package]
+name = "dashfund-view"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Read-only view of a fundraiser's shielded donations on Dash Platform, for the browser"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+orchard = { git = "https://github.com/dashpay/orchard.git", tag = "dashified-0.14.1", default-features = false, features = ["std"] }
+platform-encryption = { git = "https://github.com/dashpay/platform", tag = "v5.1.1" }
+secp256k1 = { version = "0.33.1", features = ["std"] }
+bech32 = "0.11"
+thiserror = "1.0"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.118"
+js-sys = "0.3"
+getrandom = { version = "0.2", features = ["js"] }
+
+[dev-dependencies]
+rand = "0.8"

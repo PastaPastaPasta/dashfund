@@ -1,0 +1,12 @@
+{
+  "name": "dashfund-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "wasm": "../scripts/build-wasm.sh"
+  },
+  "dependencies": {
+    "@dashevo/evo-sdk": "5.1.1"
+  }
+}

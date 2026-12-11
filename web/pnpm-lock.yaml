@@ -1,0 +1,31 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@dashevo/evo-sdk':
+        specifier: 5.1.1
+        version: 5.1.1
+
+packages:
+
+  '@dashevo/evo-sdk@5.1.1':
+    resolution: {integrity: sha512-bRGvEIhJ/e8fPBWY06Jmudf+FwXfxJNJ32FKKuemq5URh4jlmJSLMYtzY/Mt6ZPsm6TeIxhhBZC1E3VawWL/vg==}
+    engines: {node: '>=22'}
+
+  '@dashevo/wasm-sdk@5.1.1':
+    resolution: {integrity: sha512-g9uAAy1kZ0QnB39VlOIVyPq8Lzb3ENqoMBnIf3z0CPb8sWJzGTKQsgJhMUbaI55OKATfUrZK/KC2jr2yjPBSEA==}
+    engines: {node: '>=22'}
+
+snapshots:
+
+  '@dashevo/evo-sdk@5.1.1':
+    dependencies:
+      '@dashevo/wasm-sdk': 5.1.1
+
+  '@dashevo/wasm-sdk@5.1.1': {}
