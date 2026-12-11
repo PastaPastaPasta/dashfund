@@ -1,4 +1,4 @@
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
 
 export const SAMPLE_IDS = {
   /** Index 0: verified, reviewed, 4 spending items, 7 donations (4 with messages), 42.25 / 120 DASH */
@@ -71,12 +71,14 @@ export async function signInAs(page: Page, who: 'organizer' | 'curator'): Promis
   await expect(page.locator('.account-trigger')).toBeVisible();
 }
 
+async function openMobileMenu(page: Page): Promise<void> {
+  const menuBtn = page.getByRole('button', { name: 'Menu' });
+  if ((await menuBtn.getAttribute('aria-expanded')) !== 'true') await menuBtn.click();
+}
+
 export async function openNavLink(page: Page, label: string, isMobile: boolean): Promise<void> {
   if (isMobile) {
-    const menuBtn = page.getByRole('button', { name: 'Menu' });
-    if ((await menuBtn.getAttribute('aria-expanded')) !== 'true') {
-      await menuBtn.click();
-    }
+    await openMobileMenu(page);
     await page.locator('.mobile-nav').getByRole('link', { name: label, exact: true }).click();
   } else {
     await page.locator('header .nav, header .header-actions').getByRole('link', { name: label, exact: true }).first().click();
@@ -85,14 +87,15 @@ export async function openNavLink(page: Page, label: string, isMobile: boolean):
 
 export async function openSignInFromHeader(page: Page, isMobile: boolean): Promise<void> {
   if (isMobile) {
-    const menuBtn = page.getByRole('button', { name: 'Menu' });
-    if ((await menuBtn.getAttribute('aria-expanded')) !== 'true') {
-      await menuBtn.click();
-    }
+    await openMobileMenu(page);
     await page.locator('.mobile-nav').getByRole('button', { name: 'Sign in', exact: true }).click();
   } else {
     await page.locator('header').getByRole('button', { name: 'Sign in', exact: true }).click();
   }
+}
+
+export function donateButton(page: Page, isMobile: boolean): Locator {
+  return page.locator(isMobile ? '.fsticky' : '.fside').getByRole('button', { name: 'Donate privately' });
 }
 
 export async function openAccountMenuItem(page: Page, label: string): Promise<void> {
@@ -106,7 +109,7 @@ export async function openAccountMenuItem(page: Page, label: string): Promise<vo
  * - Fails automatically on any console error or uncaught pageerror across every visited page.
  * - Checks for horizontal overflow (scrollWidth <= clientWidth) on every visited page.
  */
-export const test = base.extend<{ checkPageHealth: () => Promise<void> }>({
+export const test = base.extend({
   context: async ({ context }, use) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await use(context);
@@ -127,25 +130,13 @@ export const test = base.extend<{ checkPageHealth: () => Promise<void> }>({
 
     await use(page);
 
-    if (!page.isClosed()) {
-      const url = page.url();
-      if (url.startsWith('http://') || url.startsWith('https://')) {
-        if (testInfo.status === 'passed') {
-          await assertNoOverflow(page, 'teardown');
-        }
-      }
-    }
-
     if (testInfo.status === 'passed') {
+      if (!page.isClosed() && /^https?:\/\//.test(page.url())) {
+        await assertNoOverflow(page, 'teardown');
+      }
       expect(consoleErrors, `Console errors observed: ${consoleErrors.join('; ')}`).toEqual([]);
       expect(pageErrors, `Page errors observed: ${pageErrors.join('; ')}`).toEqual([]);
     }
-  },
-
-  checkPageHealth: async ({ page }, use) => {
-    await use(async () => {
-      await assertNoOverflow(page);
-    });
   },
 });
 

@@ -48,7 +48,7 @@ export function useCampaign(id: string | undefined): { campaign: Campaign | null
   const linked = useCampaigns(known || !id || all.isPending ? undefined : id);
   const campaign = known ?? linked.data?.campaigns.find((candidate) => candidate.id === id) ?? null;
   const active = known ? all : linked;
-  const state = campaign ? 'ready' : active.isError ? 'failed' : active.isPending || (all.isSuccess && linked.isPending && !known) ? 'loading' : 'missing';
+  const state = campaign ? 'ready' : active.isError ? 'failed' : active.isPending ? 'loading' : 'missing';
   const checked = active.dataUpdatedAt > 0;
   return { campaign, state, checked, checkFailed: !checked && active.isError, retry: () => void active.refetch() };
 }

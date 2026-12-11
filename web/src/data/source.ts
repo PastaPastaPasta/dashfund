@@ -1,4 +1,4 @@
-import type { Campaign, CampaignDraft, Organizer, Report, ReportReason, ReviewChecks } from './types';
+import type { Campaign, CampaignDraft, Donation, Organizer, Report, ReportReason, ReviewChecks } from './types';
 
 /** A key that may sign documents on the contract for one identity. */
 export interface Signer {
@@ -36,6 +36,7 @@ export interface DataSource {
   /** Up to one chunk of pool notes from `position`, which must be a multiple of `noteChunk`. */
   notes(position: bigint): Promise<PoolNote[]>;
   readonly noteChunk: number;
+  sampleDonations?(): Map<string, Donation[]>;
 
   createCampaign(signer: Signer, draft: CampaignDraft): Promise<string>;
   updateCampaign(signer: Signer, campaign: Campaign, draft: CampaignDraft): Promise<void>;

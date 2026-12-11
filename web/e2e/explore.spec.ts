@@ -63,7 +63,6 @@ test.describe('Explore page', () => {
     await expect(page).toHaveURL(/sort=donations/);
     await expect(titles.first()).toHaveText('Rebuild the flooded reading room in Barangay Lahug');
 
-    // Back to Newest
     await page.getByLabel('Sort by').selectOption('new');
     await expect(page).not.toHaveURL(/sort=/);
     await expect(titles.first()).toHaveText('A Dash point of sale for market vendors in Accra');

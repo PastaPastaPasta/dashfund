@@ -41,12 +41,10 @@ test.describe('Report fundraiser', () => {
     const dialog = page.locator('dialog[open]');
     await dialog.getByLabel(/^What should the reviewer know/).fill('Draft report details');
 
-    // Dismissing the confirm dialog keeps the report dialog open
     page.once('dialog', (confirm) => confirm.dismiss());
     await dialog.getByRole('button', { name: 'Close' }).click();
     await expect(dialog).toBeVisible();
 
-    // Accepting the confirm dialog closes it
     page.once('dialog', (confirm) => confirm.accept());
     await dialog.getByRole('button', { name: 'Close' }).click();
     await expect(dialog).toHaveCount(0);

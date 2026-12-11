@@ -1,17 +1,15 @@
-import { expect, SAMPLE_IDS, TEST_CRYPTO, test } from './fixtures';
+import { donateButton, expect, SAMPLE_IDS, TEST_CRYPTO, test } from './fixtures';
 
 test.describe('Fundraiser page', () => {
   test('renders verified fundraiser details, progress, spending breakdown, messages, and badges', async ({ page }) => {
     await page.goto(`/f/${SAMPLE_IDS.market}`);
 
-    // Title, summary, organizer
     await expect(page.getByRole('heading', { level: 1, name: 'A Dash point of sale for market vendors in Accra' })).toBeVisible();
     await expect(page.getByText('A free, offline-friendly checkout app so stallholders can take Dash without a card terminal.')).toBeVisible();
     await expect(page.locator('.forganizer')).toContainText('@kofi-builds is organizing this fundraiser');
     await expect(page.locator('.forganizer')).toContainText('Accra, Ghana');
     await expect(page.locator('.forganizer')).toContainText('Project');
 
-    // Raised amount & progress bar
     const sidebar = page.locator('aside.fside');
     await expect(sidebar.locator('.fside-total')).toContainText('42.25');
     await expect(sidebar).toContainText('raised of 120.00 DASH goal');
@@ -20,7 +18,6 @@ test.describe('Fundraiser page', () => {
     await expect(sidebar.locator('.fside-stats')).toContainText('7');
     await expect(sidebar.locator('.fside-stats')).toContainText('35%');
 
-    // Spending breakdown
     await expect(page.getByRole('heading', { level: 2, name: 'How the funds will be used' })).toBeVisible();
     const spending = page.locator('.spending li');
     await expect(spending).toHaveCount(4);
@@ -28,14 +25,12 @@ test.describe('Fundraiser page', () => {
     await expect(spending.nth(0)).toContainText('18.00 DASH');
     await expect(page.getByText('The organizer’s own plan, 120.00 DASH in all.')).toBeVisible();
 
-    // Donor messages
     await expect(page.getByRole('heading', { level: 2, name: /Words of support\s*4/ })).toBeVisible();
     const words = page.locator('.words li');
     await expect(words).toHaveCount(4);
     await expect(page.locator('.words')).toContainText('For the tomato stalls');
     await expect(page.locator('.words')).toContainText('Ship the Twi version first!');
 
-    // Reviewed badge popover
     const reviewBtn = page.getByRole('button', { name: 'Reviewed by Dashfund' });
     await expect(reviewBtn).toBeVisible();
     await reviewBtn.click();
@@ -45,7 +40,6 @@ test.describe('Fundraiser page', () => {
     await page.keyboard.press('Escape');
     await expect(popover).toHaveCount(0);
 
-    // Verified viewing key box
     const verifiedBtn = page.getByRole('button', { name: /Verified with a viewing key/ });
     await expect(verifiedBtn).toBeVisible();
     await verifiedBtn.click();
@@ -67,7 +61,6 @@ test.describe('Fundraiser page', () => {
     const sharedUrl = await page.evaluate(() => navigator.clipboard.readText());
     expect(sharedUrl).toContain(`/f/${SAMPLE_IDS.market}`);
 
-    // Expand Verified box and test Copy address + Copy viewing key
     await page.getByRole('button', { name: /Verified with a viewing key/ }).click();
     await page.locator('.vbox-actions').getByRole('button', { name: 'Copy address' }).click();
     await expect(page.locator('.vbox-actions')).toContainText('Address copied');
@@ -87,11 +80,7 @@ test.describe('Fundraiser page', () => {
     await expect(page.locator('.vbox')).toContainText('The organizer has not published a viewing key, so the total cannot be counted.');
     await expect(page.locator('.words-empty')).toContainText('Messages cannot be shown because this fundraiser has not published a viewing key.');
 
-    // Donate dialog also displays the unverified caution warning
-    const donateBtn = isMobile
-      ? page.locator('.fsticky').getByRole('button', { name: 'Donate privately' })
-      : page.locator('.fside').getByRole('button', { name: 'Donate privately' });
-    await donateBtn.click();
+    await donateButton(page, isMobile).click();
     await expect(page.locator('dialog[open]')).toContainText('This fundraiser is not verified.');
     await page.keyboard.press('Escape');
   });

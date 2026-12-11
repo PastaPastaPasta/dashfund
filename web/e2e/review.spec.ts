@@ -17,7 +17,6 @@ test.describe('Review console', () => {
     await expect(page.getByText('The identity you signed in with does not review fundraisers here.')).toBeVisible();
     await expect(page.locator('.review-tabs')).toHaveCount(0);
 
-    // Account menu omits Review queue for non-curators
     await page.locator('.account-trigger').click();
     await expect(page.getByRole('menuitem', { name: 'Your fundraisers' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'Review queue' })).toHaveCount(0);
@@ -48,7 +47,6 @@ test.describe('Review console', () => {
     await expect(tabs.getByRole('button', { name: /Listed\s*9/ })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Nothing is waiting' })).toBeVisible();
 
-    // Open the newly approved fundraiser via the Listed tab
     await tabs.getByRole('button', { name: /Listed\s*9/ }).click();
     await page.locator('.rrow').getByRole('link', { name: 'Coding scholarships for ten students in Nairobi' }).click();
 
@@ -58,13 +56,11 @@ test.describe('Review console', () => {
     await expect(page.locator('.fwarn')).toHaveCount(0);
     await assertNoOverflow(page, 'approved-fundraiser');
 
-    // Now also appears in Explore (9 listed)
     await openNavLink(page, 'Explore', isMobile);
     await expect(page.locator('a.ccard')).toHaveCount(9);
   });
 
   test('edited fundraiser falls back to needing review in the curator queue', async ({ page }) => {
-    // Organizer edits a live fundraiser
     await page.goto('/dashboard');
     await signInAs(page, 'organizer');
 

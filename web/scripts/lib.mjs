@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, realpathSync, renameSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { homedir } from 'node:os';
-import { EvoSDK, IdentitySigner } from '@dashevo/evo-sdk';
+import { EvoSDK, IdentitySigner, StateTransition } from '@dashevo/evo-sdk';
 
 export const NETWORK = process.env.NETWORK ?? 'testnet';
 if (!['testnet', 'mainnet'].includes(NETWORK)) throw new Error(`NETWORK must be testnet or mainnet, got ${NETWORK}`);
@@ -67,3 +67,38 @@ export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export const hex = (bytes) => Buffer.from(bytes).toString('hex');
 export const unhex = (text) => Uint8Array.from(Buffer.from(text, 'hex'));
+
+export function readSamples() {
+  const source = readFileSync(new URL('../src/data/samples.ts', import.meta.url), 'utf8');
+  return JSON.parse(source.slice(source.indexOf('= [') + 2, source.lastIndexOf(']') + 1));
+}
+
+export async function launchBrowser() {
+  const { chromium } = await import('playwright-core');
+  return chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome' });
+}
+
+export async function signInWithKey(page, state, { waitFor = '.account-trigger', timeout = 120_000 } = {}) {
+  if (!(await page.locator('dialog[open]').count())) {
+    await page.locator('header').getByRole('button', { name: 'Sign in', exact: true }).click();
+  }
+  await page.getByRole('button', { name: 'Other ways to sign in' }).click();
+  await page.getByLabel('Identity ID').fill(state.identityId);
+  await page.getByLabel('High-level authentication key').fill(state.keys.find((entry) => entry.id === 2).wif);
+  await page.getByRole('button', { name: 'Sign in with this key' }).click();
+  await page.waitForSelector(waitFor, { timeout });
+}
+
+export async function broadcastShieldedTransition(sdk, transitionHex) {
+  const transition = StateTransition.fromHex(transitionHex);
+  let landedEarlier = false;
+  try {
+    await sdk.stateTransitions.broadcastStateTransition(transition);
+  } catch (error) {
+    // A re-run after a lost response finds the asset lock used: the first send landed.
+    // This run's transition is a different one (fresh randomness), so there is nothing to wait for.
+    if (!/already (been )?(consumed|used|completely used)|AssetLock.*Consumed/i.test(describeError(error))) throw error;
+    landedEarlier = true;
+  }
+  if (!landedEarlier) await sdk.stateTransitions.waitForAffectedState(transition);
+}

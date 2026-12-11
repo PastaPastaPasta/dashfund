@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthContext';
@@ -7,7 +7,7 @@ import { Cover } from '@/components/Cover';
 import { Icon } from '@/components/Icon';
 import { useToast } from '@/components/Toast';
 import { source } from '@/data';
-import { useOrganizer } from '@/data/hooks';
+import { useOrganizer, useRefreshCampaigns } from '@/data/hooks';
 import { tallyStore, useTally } from '@/data/tallies';
 import { CATEGORY_LABEL, REPORT_REASON_LABEL, type Campaign, type Report, type ReviewChecks } from '@/data/types';
 import { describeError } from '@/lib/errors';
@@ -98,7 +98,7 @@ function ReviewRow({ campaign, reports, onDone }: { campaign: Campaign; reports:
 
 export function Review() {
   const { session, isCurator, askToSignIn } = useAuth();
-  const client = useQueryClient();
+  const refresh = useRefreshCampaigns();
   const [tab, setTab] = useState<Tab>('waiting');
   const campaigns = useQuery({ queryKey: ['review', 'campaigns'], queryFn: () => source.listAllCampaigns(), enabled: isCurator });
   const reports = useQuery({ queryKey: ['review', 'reports'], queryFn: () => source.listReports(), enabled: isCurator });
@@ -116,10 +116,6 @@ export function Review() {
     waiting: all.filter((campaign) => !campaign.reviewed && !campaign.closed),
     live: all.filter((campaign) => campaign.reviewed),
     reports: all.filter((campaign) => byCampaign.has(campaign.id)),
-  };
-  const done = async () => {
-    await client.invalidateQueries({ queryKey: ['review'] });
-    await client.invalidateQueries({ queryKey: ['campaigns'] });
   };
 
   if (!session || !isCurator) {
@@ -156,7 +152,7 @@ export function Review() {
         <div className="empty"><h3>{{ waiting: 'Nothing is waiting', live: 'Nothing is listed yet', reports: 'No reports' }[tab]}</h3><p>{{ waiting: 'New fundraisers and edited ones appear here.', live: 'Approved fundraisers appear here.', reports: 'Reports from signed-in readers appear here.' }[tab]}</p></div>
       ) : (
         <ul className="rlist">
-          {list.map((campaign) => <ReviewRow key={`${campaign.id}:${campaign.revision}`} campaign={campaign} reports={byCampaign.get(campaign.id) ?? []} onDone={done} />)}
+          {list.map((campaign) => <ReviewRow key={`${campaign.id}:${campaign.revision}`} campaign={campaign} reports={byCampaign.get(campaign.id) ?? []} onDone={refresh} />)}
         </ul>
       )}
     </div>

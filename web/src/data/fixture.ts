@@ -90,7 +90,7 @@ function fromDraft(draft: CampaignDraft): Pick<Campaign, 'title' | 'summary' | '
   };
 }
 
-export const fixtureSource: DataSource & { sampleDonations(): Map<string, Donation[]> } = {
+export const fixtureSource: DataSource = {
   noteChunk: 2048,
 
   sampleDonations: () => donations,
