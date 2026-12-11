@@ -7,7 +7,9 @@
 # Totals are complete up to the least `through` of their counts, or their `size` when they hold none.
 # The branch is read from the checkout $PAGES_CHECKOUT fetched it into, when that is set; otherwise
 # with gh, and from raw.githubusercontent.com when gh is missing or cannot read it.
-# In a checkout that has the published commit, a build of one of its ancestors may not replace it.
+# A build of an ancestor of the published commit may not replace it. A checkout publishing by hand
+# ($PAGES_CHECKOUT set) that does not have the published commit may not either, unless
+# $PUBLISH_UNRELATED is set; CI, which has no history, relies on its tip-of-main check instead.
 set -euo pipefail
 
 # Prints the published file. Returns 2 when there is none, 1 when it could not be read.
@@ -60,8 +62,16 @@ elif [ "$status" != 0 ]; then
 fi
 theirs=$(jq -r '.commit // empty' <<< "$version" 2> /dev/null || true)
 if [ "$theirs" != "$GITHUB_SHA" ]; then
-  if [[ $theirs =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$GITHUB_SHA" "$theirs" 2> /dev/null; then
+  # 0 when the published commit is later than this one, 1 when it is not, anything else when this checkout cannot tell.
+  later=1
+  if [[ $theirs =~ ^[0-9a-f]{40}$ ]]; then
+    later=0
+    git merge-base --is-ancestor "$GITHUB_SHA" "$theirs" 2> /dev/null || later=$?
+  fi
+  if [ "$later" = 0 ]; then
     skip "the site already carries $theirs, which is later than $GITHUB_SHA."
+  elif [ "$later" != 1 ] && [ -n "${PAGES_CHECKOUT:-}" ] && [ -z "${PUBLISH_UNRELATED:-}" ]; then
+    skip "the site carries $theirs, which this checkout does not have, so it cannot tell whether that is later than $GITHUB_SHA. Fetch it, or set PUBLISH_UNRELATED=1 to publish over it."
   else
     publish
   fi

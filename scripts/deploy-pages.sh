@@ -44,6 +44,8 @@ cp "$work/site/index.html" "$work/site/404.html"
 touch "$work/site/.nojekyll"
 jq -n --arg commit "$(git rev-parse HEAD)" '{commit: $commit}' > "$work/site/version.json"
 revision=$(git rev-parse --short HEAD)
+# The published commit may be one this checkout has not fetched yet.
+git fetch -q "$remote" || true
 GITHUB_SHA=$(git rev-parse HEAD) GITHUB_OUTPUT="$work/check" ./scripts/publish-check.sh "$work/site"
 if ! grep -qx 'publish=true' "$work/check"; then
   echo "not publishing $revision" >&2
