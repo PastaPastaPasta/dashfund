@@ -1,10 +1,22 @@
 import { expect, SAMPLE_IDS, test, type Page } from './fixtures';
 
 /** Has the sample donations counted through the real tally store, a chunk of the pool every `chunkMs`. */
-async function rehearse(page: Page, settings: { chunkMs: number; published: boolean; failures?: number }): Promise<void> {
+interface Rehearsal {
+  chunkMs: number;
+  published: boolean;
+  failures?: number;
+  /** Reads of the pool from here on wait until `release`. */
+  holdFrom?: number | null;
+}
+
+async function rehearse(page: Page, settings: Rehearsal): Promise<void> {
   await page.addInitScript((value) => {
-    (window as unknown as { __dashfundRehearsal: typeof value }).__dashfundRehearsal = value;
+    (window as unknown as { __dashfundRehearsal: Rehearsal }).__dashfundRehearsal = value;
   }, settings);
+}
+
+async function release(page: Page): Promise<void> {
+  await page.evaluate(() => void ((window as unknown as { __dashfundRehearsal: Rehearsal }).__dashfundRehearsal.holdFrom = null));
 }
 
 /** Every amount on screen that reads as zero, unless it is a loading placeholder. */
@@ -31,13 +43,13 @@ async function box(page: Page, selector: string) {
 
 test.describe('Counting donations on a first visit', () => {
   test('shows the published totals at once, says they are being checked, then shows what was counted', async ({ page }) => {
-    await rehearse(page, { chunkMs: 1500, published: true });
+    await rehearse(page, { chunkMs: 200, published: true, holdFrom: 0 });
     await page.goto('/');
 
     const stats = page.locator('.stats');
     const note = stats.locator('.count-note-variant[data-active="true"]');
     await expect(note).toContainText('Totals published 2 hours ago. Checking them in your browser…');
-    await expect(note).toContainText(/of about 9,061 payments/);
+    await expect(note).toContainText('0 of about 9,061 payments');
     await expect(stats.locator('.stats-total .skeleton')).toHaveCount(0);
     const published = await stats.locator('.stats-total').innerText();
     expect(published).not.toContain('199.95');
@@ -45,6 +57,7 @@ test.describe('Counting donations on a first visit', () => {
     expect(await zeroAmounts(page)).toEqual([]);
     const before = await box(page, '.stats');
 
+    await release(page);
     await expect(note).toContainText('Counted in your browser from the fundraisers’ public viewing keys. Anyone can count it again.', { timeout: 15_000 });
     await expect(stats.locator('.stats-total')).toContainText('199.95');
     await expect(stats.locator('.stats-side')).toContainText('40');
@@ -52,7 +65,7 @@ test.describe('Counting donations on a first visit', () => {
   });
 
   test('counts with nothing published, without showing a zero it has not counted', async ({ page }) => {
-    await rehearse(page, { chunkMs: 500, published: false });
+    await rehearse(page, { chunkMs: 200, published: false, holdFrom: 4096 });
     await page.goto('/');
 
     const stats = page.locator('.stats');
@@ -61,10 +74,11 @@ test.describe('Counting donations on a first visit', () => {
     await expect(note).toContainText('Counting donations in your browser…');
     await expect(stats.locator('.stats-total .skeleton')).toHaveCount(1);
     await expect(page.locator('a.ledger .ledger-amount .skeleton')).toHaveCount(1);
-    await expect(note).toContainText(/[1-9][\d,]* payments so far/);
+    await expect(note).toContainText('4,096 payments so far');
     expect(await zeroAmounts(page)).toEqual([]);
     const before = await box(page, '.stats');
 
+    await release(page);
     await expect(note).toContainText('Counted in your browser from the fundraisers’ public viewing keys.', { timeout: 15_000 });
     await expect(stats.locator('.stats-total')).toContainText('199.95');
     await expect(stats.locator('.stats-total .skeleton')).toHaveCount(0);
@@ -73,7 +87,7 @@ test.describe('Counting donations on a first visit', () => {
   });
 
   test('checks a fundraiser’s published total on its page and replaces it with the count', async ({ page }) => {
-    await rehearse(page, { chunkMs: 1500, published: true });
+    await rehearse(page, { chunkMs: 200, published: true, holdFrom: 0 });
     await page.goto(`/f/${SAMPLE_IDS.code}`);
 
     const sidebar = page.locator('.fside');
@@ -82,21 +96,22 @@ test.describe('Counting donations on a first visit', () => {
     const published = await sidebar.locator('.fside-total').innerText();
     const before = await box(page, '.fside .count-note');
 
+    await release(page);
     await expect(note).toContainText('Counted in your browser from the published viewing key.', { timeout: 15_000 });
     await expect(sidebar.locator('.fside-total')).toContainText('73.00');
     expect(await sidebar.locator('.fside-total').innerText()).not.toEqual(published);
     expect(await box(page, '.fside .count-note')).toEqual(before);
   });
 
-  test('says when the count could not be checked, and tries again', async ({ page }) => {
+  test('says when the count could not be checked, keeps the published numbers, and tries again by itself', async ({ page }) => {
     await rehearse(page, { chunkMs: 100, published: true, failures: 1 });
     await page.goto('/');
 
     const note = page.locator('.stats .count-note-variant[data-active="true"]');
     await expect(note).toContainText('Could not reach Dash Platform, so these numbers are not checked yet.');
+    await expect(note.getByRole('button', { name: /Try again/ })).toBeVisible();
     await expect(page.locator('.stats .stats-total .skeleton')).toHaveCount(0);
-    await note.getByRole('button', { name: 'Try again' }).click();
-    await expect(note).toContainText('Counted in your browser from the fundraisers’ public viewing keys.', { timeout: 15_000 });
+    await expect(note).toContainText('Counted in your browser from the fundraisers’ public viewing keys.', { timeout: 20_000 });
     await expect(page.locator('.stats-total')).toContainText('199.95');
   });
 });

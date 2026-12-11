@@ -97,12 +97,14 @@ function fromDraft(draft: CampaignDraft): Pick<Campaign, 'title' | 'summary' | '
  * Set by a browser test before the page loads: the sample donations are then laid out as a
  * pool of notes that the real tally store counts, a chunk every `chunkMs`. With `published`,
  * the page first gets totals as a published snapshot would carry them, a little out of date.
- * The first `failures` reads of the pool fail.
+ * The first `failures` reads of the pool fail. Reads from `holdFrom` on wait until the test
+ * sets it to null.
  */
 interface RehearsalSettings {
   chunkMs: number;
   published: boolean;
   failures?: number;
+  holdFrom?: number | null;
 }
 
 const REHEARSAL = (globalThis as { __dashfundRehearsal?: RehearsalSettings }).__dashfundRehearsal ?? null;
@@ -144,7 +146,7 @@ const rehearsal: Rehearsal = {
       // Published before the newest donation to this one arrived.
       if (index === 4) list = list.slice(1);
       // A donation the count will not find: the published figures are not taken on trust.
-      if (index === 0) list = [{ position: 9050n, credits: dash(5), text: null, commitment: 'ee'.repeat(32), at: NOW - 3 * HOUR }, ...list];
+      if (index === 1) list = [{ position: 9050n, credits: dash(5), text: null, commitment: 'ee'.repeat(32), at: NOW - 3 * HOUR }, ...list];
       campaigns.set(idOf(index), { fingerprint: `${sample.address}:${sample.viewingKey}`, donations: list });
     });
     const tallies = encodeCache({ next: 8192n, size: BigInt(POOL_SIZE - 40), campaigns });
@@ -156,6 +158,7 @@ let pool: Map<string, { id: string; donation: Donation }> | null = null;
 
 async function rehearsedNotes(position: bigint): Promise<PoolNote[]> {
   pool ??= await paid();
+  while (REHEARSAL!.holdFrom != null && position >= BigInt(REHEARSAL!.holdFrom)) await delay(50);
   await delay(REHEARSAL!.chunkMs);
   if (failuresLeft > 0) {
     failuresLeft -= 1;
