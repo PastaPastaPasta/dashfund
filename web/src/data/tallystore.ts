@@ -436,8 +436,13 @@ export class TallyStore<V extends View = View> {
 
   private fetch(position: bigint): Promise<ScanNote[]> {
     const notes = this.deps.notes(position);
-    // A chunk read ahead may never be waited for; its failure must not go unhandled.
-    notes.catch(() => undefined);
+    // A chunk read ahead may never be waited for: what it shows of the pool's size still counts, and its failure must not go unhandled.
+    notes.then(
+      (read) => {
+        if (read.length > 0) this.observe(position + BigInt(read.length));
+      },
+      () => undefined,
+    );
     return notes;
   }
 
@@ -457,7 +462,6 @@ export class TallyStore<V extends View = View> {
     while (until === null || position < until) {
       const notes = await ahead.shift()!;
       const end = position + BigInt(notes.length);
-      this.observe(end);
       // The pool never shrinks: a chunk that ends short of what is known came from a node that is behind.
       if (notes.length < this.deps.noteChunk && end < this.floor) throw new ShortAnswer();
       // A full chunk means the pool goes on, so the next one is asked for while this one is read.

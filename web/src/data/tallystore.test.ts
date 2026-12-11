@@ -383,7 +383,7 @@ describe('TallyStore', () => {
       expect(store.get('b')).toMatchObject({ status: 'ready', basis: 'counted', donations: [] });
     });
 
-    it('reports how far the count has got, against the published size until the end of the pool is reached', async () => {
+    it('reports how far the count has got, against the published size until the pool is seen to reach further', async () => {
       const pool = new Pool();
       pool.filler(14);
       const store = new TallyStore(pool.deps());
@@ -392,7 +392,8 @@ describe('TallyStore', () => {
       const seen: [number, number | null][] = [];
       store.subscribe(() => seen.push([store.progress().tried, store.progress().size]));
       await settle(store, [campaign('a', 1)]);
-      expect(seen).toEqual(expect.arrayContaining([[4, 13], [8, 13], [12, 13], [14, 14]]));
+      expect(seen[0]).toEqual([0, 13]);
+      expect(seen).toEqual(expect.arrayContaining([[4, 14], [8, 14], [12, 14], [14, 14]]));
       expect(store.progress()).toMatchObject({ counting: false, tried: 14, size: 14, exact: true, failed: false });
     });
   });
@@ -469,7 +470,10 @@ describe('TallyStore', () => {
       pool.filler(2);
       return pool;
     };
-    const publishedTo = (store: TallyStore<FakeView>) => store.publish({ at: 1, tallies: { size: 12n, campaigns: new Map([['a', { fingerprint: 'address-1:01', through: 12n, donations: [gift(9, 6)] }]]) } });
+    const publishedTo = (store: TallyStore<FakeView>) => {
+      store.publish({ at: 1, tallies: { size: 12n, campaigns: new Map([['a', { fingerprint: 'address-1:01', through: 12n, donations: [gift(9, 6)] }]]) } });
+      return store;
+    };
 
     it('does not finish a first count when a chunk answers short while a later one holds notes', async () => {
       const pool = twelve();
@@ -482,8 +486,34 @@ describe('TallyStore', () => {
       expect(total(store, 'a')).toBe(6n);
       expect(store.progress()).toMatchObject({ exact: false, failed: true });
       const stored = decodeCache(pool.stored.get('tallies')!);
-      expect(stored).toMatchObject({ size: 4n });
+      expect(stored).toMatchObject({ size: 12n });
       expect(stored.campaigns.size).toBe(0);
+    });
+
+    it('remembers what a chunk read ahead showed of the pool when the pass before it failed', async () => {
+      const pool = twelve();
+      pool.short.add(4n);
+      await settle(publishedTo(new TallyStore(pool.deps())), [campaign('a', 1)]);
+      pool.short.clear();
+      pool.lag = 8;
+      const later = new TallyStore(pool.deps());
+      await settle(later, [campaign('a', 1)]);
+      expect(later.get('a')).toMatchObject({ status: 'stale', basis: 'none' });
+      expect(later.progress()).toMatchObject({ size: 12, failed: true, behind: true });
+      pool.lag = null;
+      await later.refresh();
+      expect(later.get('a')).toMatchObject({ status: 'ready', basis: 'counted' });
+      expect(total(later, 'a')).toBe(6n);
+    });
+
+    it('does not take an empty answer at a chunk boundary as a sign the pool reaches it', async () => {
+      const pool = new Pool();
+      pool.filler(7);
+      const store = new TallyStore(pool.deps());
+      store.publish({ at: 1, tallies: { size: 10n, campaigns: new Map() } });
+      await settle(store, []);
+      await settle(store, []);
+      expect(decodeCache(pool.stored.get('tallies') ?? null).size <= 7n).toBe(true);
     });
 
     it('does not finish a first count below the size of the pool it already knows of', async () => {
