@@ -29,7 +29,9 @@ hidden.
 ## What an organizer must know
 
 - The viewing key shows every payment the account receives, at any of its addresses, and it
-  cannot be taken back. Use a separate wallet account for each fundraiser.
+  cannot be taken back. Wallets send their change back to the same account, so the key also
+  shows when the organizer spends and how much is kept, though not who is paid. Use a
+  separate wallet for each fundraiser.
 - The page counts what the address received, not what it holds. An organizer can pay their
   own address, so a total proves payments arrived, not that they came from others.
 

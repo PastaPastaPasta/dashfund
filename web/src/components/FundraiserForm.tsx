@@ -423,7 +423,7 @@ export function FundraiserForm({ existing }: { existing?: Campaign }) {
             <div className="notice">
               <Icon name="wallet" />
               <div>
-                <strong>Where to find these.</strong> In DashPay Desktop, open Receive, choose Shielded, then Fundraising. It shows an address made for fundraising and the viewing key that goes with it. Copy both here.
+                <strong>Where to find these.</strong> In DashPay Desktop, open Receive, choose Shielded, then “Fundraising address and viewing key”. It shows an address made for fundraising and the viewing key that goes with it. Copy both here.
               </div>
             </div>
             <Field label="Shielded address" error={showErrors && !form.address.trim() ? 'Add the address donations go to.' : receiving.addressError} hint="Donations go straight to this address.">
@@ -442,7 +442,7 @@ export function FundraiserForm({ existing }: { existing?: Campaign }) {
               <label className="check check-box" data-invalid={showErrors && !form.understood}>
                 <input type="checkbox" checked={form.understood} onChange={(event) => update('understood', event.target.checked)} />
                 <span>
-                  <strong>I understand what publishing this key does.</strong> Anyone will be able to see every payment this account receives, now and later, and I cannot take the key back. I am using an account kept for fundraising, not my everyday one.
+                  <strong>I understand what publishing this key does.</strong> Anyone will be able to see every payment this wallet’s shielded balance receives, now and later, and when it spends and how much it keeps, though not who it pays. I cannot take the key back. I am using a wallet kept for fundraising, not my everyday one.
                 </span>
               </label>
             ) : null}

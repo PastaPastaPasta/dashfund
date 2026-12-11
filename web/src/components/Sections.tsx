@@ -40,8 +40,8 @@ export function KeyExplainer() {
         <h3><Icon name="eyeOff" size={20} />Always private</h3>
         <ul>
           <li>Who sent it</li>
-          <li>What the organizer does with the money</li>
-          <li>The organizer’s balance and other accounts</li>
+          <li>Who the organizer pays, and how much</li>
+          <li>The organizer’s other wallets</li>
         </ul>
       </div>
     </div>
@@ -53,8 +53,8 @@ export const FAQ: { question: string; answer: ReactNode }[] = [
   { question: 'How do I know my donation arrived?', answer: 'On a verified fundraiser it appears in the list of donations about a minute after you send it, with the amount and your message. Your wallet also shows the payment as sent.' },
   { question: 'What does Verified mean?', answer: 'The organizer published a viewing key for the fundraiser’s address. With it, anyone can count the payments that reached that address, so the total on the page is a count, not a claim. Your browser does the counting itself.' },
   { question: 'Are donations really private?', answer: 'The amount, the time and your message are public on a verified fundraiser. Who sent them is not, to anyone, including the organizer. That holds when you pay from your shielded balance. A payment made straight from a public balance or from an exchange can be traced back to it.' },
-  { question: 'Can the viewing key move money?', answer: 'No. It can only read payments coming in to that address. It cannot spend, and it cannot see where the money goes afterwards.' },
-  { question: 'Can a viewing key be taken back?', answer: 'No. Once it is published, anyone who copied it can keep reading incoming payments. That is why an organizer should use an account kept for fundraising, never their everyday one.' },
+  { question: 'Can the viewing key move money?', answer: 'No. It can only read what arrives in the organizer’s fundraising wallet. It cannot spend, and it cannot see who the organizer pays or how much. It does show when that wallet spends, because the change comes back to it.' },
+  { question: 'Can a viewing key be taken back?', answer: 'No. Once it is published, anyone who copied it can keep reading incoming payments. That is why an organizer should use a wallet kept for fundraising, never their everyday one.' },
   { question: 'What if a fundraiser turns out to be fake?', answer: 'Report it from its page. A reviewer looks at every report, and a fundraiser that breaks the rules loses its review and disappears from the listings. Payments cannot be reversed, so give to people and projects you have reason to trust.' },
   { question: `Does ${APP_NAME} take a fee?`, answer: `No. Donations go from wallet to wallet and ${APP_NAME} is never in between. The organizer pays a few cents in network fees to publish the fundraiser, and the donor pays the network’s usual payment fee.` },
   { question: 'Where is my data kept?', answer: `${APP_NAME} has no server. Fundraisers are stored on Dash Platform, your browser reads them from there, and the only thing kept in your browser is a cache and, if you sign in, the key your wallet granted.` },
