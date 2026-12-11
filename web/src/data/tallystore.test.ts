@@ -480,7 +480,9 @@ describe('TallyStore', () => {
       expect(store.get('a')).toMatchObject({ status: 'stale', basis: 'published' });
       expect(total(store, 'a')).toBe(6n);
       expect(store.progress()).toMatchObject({ exact: false, failed: true });
-      expect(pool.stored.get('tallies')).toBeUndefined();
+      const stored = decodeCache(pool.stored.get('tallies')!);
+      expect(stored).toMatchObject({ next: 0n, size: 4n });
+      expect(stored.campaigns.size).toBe(0);
     });
 
     it('does not finish a first count below the size of the pool it already knows of', async () => {
@@ -854,17 +856,17 @@ describe('TallyStore', () => {
       expect(stored.campaigns.size).toBe(0);
     });
 
-    it('does not erase stored counts after a pass with no fundraisers to follow', async () => {
+    it('does not erase stored counts after a pass with no fundraisers to follow, and keeps the size it read', async () => {
       const pool = new Pool();
       pool.pay(1, 5n);
       pool.filler(8);
       await settle(new TallyStore(pool.deps()), [campaign('a', 1)]);
-      const stored = pool.stored.get('tallies');
+      const stored = decodeCache(pool.stored.get('tallies')!);
 
       pool.filler(8);
       const empty = new TallyStore(pool.deps());
       await settle(empty, []);
-      expect(pool.stored.get('tallies')).toBe(stored);
+      expect(decodeCache(pool.stored.get('tallies')!)).toEqual({ ...stored, size: 17n });
 
       const later = new TallyStore(pool.deps());
       await later.track([campaign('a', 1)]);
@@ -873,7 +875,114 @@ describe('TallyStore', () => {
       const fresh = new Pool();
       fresh.filler(9);
       await settle(new TallyStore(fresh.deps()), []);
-      expect(decodeCache(fresh.stored.get('tallies')!)).toMatchObject({ next: 8n, size: 9n });
+      expect(decodeCache(fresh.stored.get('tallies')!)).toMatchObject({ next: 0n, size: 9n });
+    });
+
+    it('stores the size a node returned, never the size published totals claim, and takes newer published totals over older ones', async () => {
+      const pool = new Pool();
+      pool.pay(1, 3n);
+      pool.filler(3);
+      const store = new TallyStore(pool.deps());
+      const wrong = { at: 1, tallies: { next: 12n, size: 12n, campaigns: new Map() } };
+      let published = false;
+      pool.onOpen = () => {
+        if (!published) store.publish(wrong);
+        published = true;
+      };
+      await settle(store, [campaign('a', 1)]);
+      expect(store.get('a').status).toBe('stale');
+      expect(decodeCache(pool.stored.get('tallies')!)).toMatchObject({ next: 0n, size: 4n });
+
+      const corrected = { at: 2, tallies: { next: 4n, size: 4n, campaigns: new Map() } };
+      store.publish(corrected);
+      await store.refresh();
+      expect(store.get('a')).toMatchObject({ status: 'ready', basis: 'counted' });
+      expect(total(store, 'a')).toBe(3n);
+
+      expect(decodeCache(pool.stored.get('tallies')!)).toMatchObject({ next: 4n, size: 4n });
+      const later = new TallyStore(pool.deps());
+      later.publish(corrected);
+      await settle(later, [campaign('a', 1)]);
+      expect(later.get('a')).toMatchObject({ status: 'ready', basis: 'counted' });
+      expect(later.progress()).toMatchObject({ failed: false, behind: false, size: 4, exact: true });
+    });
+
+    it('never lets one tab replace a further count another tab stored', async () => {
+      const pool = new Pool();
+      pool.filler(4);
+      const deps = pool.deps();
+      const reading = { failing: false };
+      const a = new TallyStore(pool.deps());
+      const b = new TallyStore({ ...deps, notes: async (position) => {
+        if (reading.failing && position === 8n) throw new Error('offline');
+        return deps.notes(position);
+      } });
+      await settle(a, [campaign('a', 1)]);
+      await settle(b, [campaign('a', 1)]);
+      pool.filler(2);
+      pool.pay(1, 7n);
+      pool.filler(3);
+      pool.pay(1, 11n);
+      pool.filler(1);
+      await a.refresh();
+      expect(total(a, 'a')).toBe(18n);
+      const stored = pool.stored.get('tallies');
+      expect(decodeCache(stored!)).toMatchObject({ next: 12n, size: 12n });
+
+      reading.failing = true;
+      await b.refresh();
+      expect(b.progress().failed).toBe(true);
+      expect(pool.stored.get('tallies')).toBe(stored);
+
+      reading.failing = false;
+      pool.lag = 8;
+      await b.refresh();
+      expect(b.get('a')).toMatchObject({ status: 'stale', basis: 'counted' });
+      expect(b.progress()).toMatchObject({ failed: true, behind: true, size: 12 });
+      expect(pool.stored.get('tallies')).toBe(stored);
+
+      const reload = new TallyStore(pool.deps());
+      await settle(reload, [campaign('a', 1)]);
+      expect(total(reload, 'a')).toBe(18n);
+      expect(pool.stored.get('tallies')).toBe(stored);
+    });
+
+    it('keeps the size a pass with no fundraisers read, so a later visit does not finish short of it', async () => {
+      const pool = new Pool();
+      pool.filler(4);
+      await settle(new TallyStore(pool.deps()), [campaign('a', 1)]);
+      pool.filler(2);
+      pool.pay(1, 7n);
+      pool.filler(1);
+      await settle(new TallyStore(pool.deps()), []);
+      expect(decodeCache(pool.stored.get('tallies')!)).toMatchObject({ next: 4n, size: 8n });
+
+      pool.lag = 4;
+      const later = new TallyStore(pool.deps());
+      await settle(later, [campaign('a', 1)]);
+      expect(later.get('a')).toMatchObject({ status: 'stale', basis: 'counted' });
+      expect(later.progress()).toMatchObject({ failed: true, behind: true, size: 8 });
+    });
+
+    it('shows a followed fundraiser its own count again when a preview for another key is taken back', async () => {
+      const pool = new Pool();
+      pool.pay(1, 5n);
+      pool.pay(2, 9n);
+      pool.filler(2);
+      await settle(new TallyStore(pool.deps()), [campaign('a', 2)]);
+      const store = new TallyStore(pool.deps());
+      await settle(store, [campaign('a', 1)]);
+      expect(store.get('a')).toMatchObject({ status: 'ready', basis: 'counted' });
+      expect(total(store, 'a')).toBe(5n);
+
+      pool.failures = Infinity;
+      const tracking = [store.track([campaign('a', 2)]), store.track([campaign('a', 1)])];
+      expect(store.get('a')).toMatchObject({ status: 'ready', basis: 'counted' });
+      expect(total(store, 'a')).toBe(5n);
+      await Promise.all(tracking);
+      await store.refresh();
+      expect(store.get('a')).toMatchObject({ status: 'ready', basis: 'counted' });
+      expect(total(store, 'a')).toBe(5n);
     });
 
     it('says the pool answered short rather than that it could not be reached', async () => {
