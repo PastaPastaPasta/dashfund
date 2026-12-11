@@ -53,7 +53,7 @@ export function CountNote({ tallies, loading = false, one, counted, tone }: { ta
   const variants: Record<State, [ReactNode, ReactNode]> = {
     counted: [counted, progress.size === null ? null : <span className="num">All {progress.size.toLocaleString('en-US')} payments in the pool checked</span>],
     checking: [`${one ? 'Total' : 'Totals'} published ${when}. Checking ${it} in your browser…`, busy],
-    counting: ['Counting donations in your browser…', busy],
+    counting: [`Counting donations in your browser… ${one ? 'The total appears' : 'Totals appear'} once every payment is checked.`, busy],
     updating: ['Counted here on an earlier visit. Checking for new donations…', busy],
     failed: [
       <>
