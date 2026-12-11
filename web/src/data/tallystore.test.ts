@@ -516,6 +516,29 @@ describe('TallyStore', () => {
       expect(decodeCache(pool.stored.get('tallies')!).size).toBe(12n);
     });
 
+    it('stores what a chunk showed of the pool when it answers between a pass failing and ending', async () => {
+      const pool = twelve();
+      pool.short.add(4n);
+      const deps = pool.deps();
+      let answer: (() => void) | null = null;
+      const notes = deps.notes;
+      const last = await notes(8n);
+      deps.notes = (position) => (position === 8n ? new Promise((resolve) => void (answer = () => resolve(last))) : notes(position));
+      const setItem = deps.storage!.setItem;
+      deps.storage = {
+        getItem: deps.storage!.getItem,
+        setItem: (key, value) => {
+          setItem(key, value);
+          answer?.();
+          answer = null;
+        },
+      };
+      await publishedTo(new TallyStore(deps)).track([campaign('a', 1)]);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(pool.reads.filter((position) => position === 0n)).toHaveLength(1);
+      expect(decodeCache(pool.stored.get('tallies')!).size).toBe(12n);
+    });
+
     it('does not take an empty answer at a chunk boundary as a sign the pool reaches it', async () => {
       const pool = new Pool();
       pool.filler(7);

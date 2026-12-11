@@ -428,6 +428,8 @@ export class TallyStore<V extends View = View> {
     this.running = this.pass().finally(() => {
       this.running = null;
       for (const view of this.retired.splice(0)) view.free();
+      // A chunk that answered as the pass ended may have shown more of the pool than the pass stored.
+      this.save();
       this.emit();
     });
     this.emit();
@@ -443,7 +445,9 @@ export class TallyStore<V extends View = View> {
         const end = position + BigInt(read.length);
         if (read.length === 0 || end <= this.observed) return;
         this.observe(end);
-        if (!this.running) this.save();
+        if (this.running) return;
+        this.save();
+        this.emit();
       },
       () => undefined,
     );
