@@ -119,7 +119,8 @@ jobs:
         env:
           REPOSITORY: ${{ github.server_url }}/${{ github.repository }}.git
         run: |
-          tip=$(git ls-remote "$REPOSITORY" refs/heads/main | cut -f1)
+          found=$(git ls-remote --exit-code "$REPOSITORY" refs/heads/main)
+          tip=${found%%[[:space:]]*}
           if [ "$tip" = "$GITHUB_SHA" ]; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
           else
@@ -131,8 +132,23 @@ jobs:
         with:
           name: site
           path: site
-      - uses: peaceiris/actions-gh-pages@v4
+      # Two runs of one commit can each carry a snapshot: a re-run must not replace newer totals with older ones.
+      - name: Check the published totals are not newer
+        id: fresh
         if: steps.tip.outputs.publish == 'true'
+        env:
+          SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+        run: |
+          ours=$(jq -e '.takenAt | numbers' site/snapshot.json 2> /dev/null) || ours=
+          theirs=$(curl -fsSL --max-time 30 "${SITE}snapshot.json?run=$GITHUB_RUN_ID" | jq -e '.takenAt | numbers' 2> /dev/null) || theirs=
+          if [ -n "$ours" ] && [ -n "$theirs" ] && [ "$(jq -n "$theirs > $ours")" = true ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Not publishing: the site already carries totals taken at $theirs, newer than this build's $ours."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: peaceiris/actions-gh-pages@v4
+        if: steps.fresh.outputs.publish == 'true'
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: site
