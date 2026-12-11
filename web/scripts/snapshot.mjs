@@ -5,7 +5,7 @@
  * what the site would have remembered. Totals are not part of it.
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { chromium } from 'playwright-core';
+import { launchBrowser } from './lib.mjs';
 
 const [base, out] = process.argv.slice(2);
 if (!base || !out) {
@@ -15,7 +15,7 @@ if (!base || !out) {
 // An earlier snapshot in the build would be served to the page and read back as if it were live.
 rmSync(`${out}/snapshot`, { recursive: true, force: true });
 rmSync(`${out}/snapshot.json`, { force: true });
-const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome' });
+const browser = await launchBrowser();
 try {
   const page = await browser.newPage();
   await page.goto(base);

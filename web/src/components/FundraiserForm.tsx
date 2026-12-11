@@ -6,11 +6,11 @@ import { APP_NAME, CONTRACT_ID, NETWORK } from '@/config';
 import { source } from '@/data';
 import { useRefreshCampaigns } from '@/data/hooks';
 import { CATEGORIES, CATEGORY_LABEL, type Campaign, type CampaignDraft, type CampaignKind, type Category } from '@/data/types';
-import { utf8Length } from '@/lib/bytes';
+import { toHex, utf8Length } from '@/lib/bytes';
 import { describeError } from '@/lib/errors';
 import { dashDecimal, formatDashShort, parseDash } from '@/lib/format';
 import { compressCover } from '@/lib/image';
-import { isAddress, keyFingerprint, openView, readViewingKey, useViewerReady } from '@/lib/viewer';
+import { checkView, isAddress, keyFingerprint, readViewingKey, useViewerReady } from '@/lib/viewer';
 import { GeneratedCover } from './Cover';
 import { Icon } from './Icon';
 import { useToast } from './Toast';
@@ -68,7 +68,7 @@ function fromCampaign(campaign: Campaign): FormState {
     link: campaign.link ?? '',
     spending: campaign.spending.length ? campaign.spending.map((line) => ({ label: line.label, amount: dashDecimal(line.credits) })) : [{ label: '', amount: '' }],
     address: campaign.address,
-    viewingKey: campaign.viewingKey ? Array.from(campaign.viewingKey, (byte) => byte.toString(16).padStart(2, '0')).join('') : '',
+    viewingKey: campaign.viewingKey ? toHex(campaign.viewingKey) : '',
     withoutKey: !campaign.viewingKey,
     understood: Boolean(campaign.viewingKey),
     closed: campaign.closed,
@@ -90,9 +90,20 @@ interface Receiving {
   fingerprint: string;
 }
 
+const EMPTY_RECEIVING: Receiving = { addressError: '', keyError: '', key: null, fingerprint: '' };
+
+function checkLink(text: string): string {
+  if (!text.trim()) return '';
+  try {
+    return new URL(text.trim()).protocol === 'https:' ? '' : 'Use a link that starts with https://';
+  } catch {
+    return 'That is not a link. It should start with https://';
+  }
+}
+
 function checkReceiving(form: FormState): Receiving {
   const address = form.address.trim();
-  const result: Receiving = { addressError: '', keyError: '', key: null, fingerprint: '' };
+  const result: Receiving = { ...EMPTY_RECEIVING };
   if (address && !isAddress(address)) {
     result.addressError = `That is not a shielded address on this network. It starts with ${NETWORK === 'mainnet' ? 'dash1z' : 'tdash1z'}.`;
   }
@@ -102,15 +113,12 @@ function checkReceiving(form: FormState): Receiving {
     result.keyError = /other network/.test(read.error) ? 'That key is for the other network.' : 'That is not a viewing key. Copy it again from your wallet.';
     return result;
   }
-  if (address && !result.addressError) {
-    const opened = openView(read.key, address);
-    if ('error' in opened) {
-      result.keyError = /default address/.test(opened.error)
-        ? 'This is the account’s main address, which also receives your own change. Use the fundraising address your wallet shows next to this key.'
-        : 'This key does not belong to the address above. Copy both from the same place in your wallet.';
-      return result;
-    }
-    opened.view.free();
+  const viewError = address && !result.addressError ? checkView(read.key, address) : null;
+  if (viewError) {
+    result.keyError = /default address/.test(viewError)
+      ? 'This is the account’s main address, which also receives your own change. Use the fundraising address your wallet shows next to this key.'
+      : 'This key does not belong to the address above. Copy both from the same place in your wallet.';
+    return result;
   }
   result.key = read.key;
   result.fingerprint = keyFingerprint(read.key);
@@ -143,7 +151,7 @@ export function FundraiserForm({ existing }: { existing?: Campaign }) {
   const refresh = useRefreshCampaigns();
   const [form, setForm] = useState<FormState>(() => (existing ? fromCampaign(existing) : loadDraft()));
   const [step, setStep] = useState(0);
-  const [touched, setTouched] = useState(false);
+  const [showErrors, setShowErrors] = useState(false);
   const [picture, setPicture] = useState<{ bytes: Uint8Array; url: string } | null>(null);
   const [pictureError, setPictureError] = useState('');
   const [pictureBusy, setPictureBusy] = useState(false);
@@ -181,7 +189,7 @@ export function FundraiserForm({ existing }: { existing?: Campaign }) {
   }, [picture]);
 
   const viewerReady = useViewerReady();
-  const receiving = useMemo<Receiving>(() => (viewerReady ? checkReceiving(form) : { addressError: '', keyError: '', key: null, fingerprint: '' }), [form, viewerReady]);
+  const receiving = useMemo<Receiving>(() => (viewerReady ? checkReceiving(form) : EMPTY_RECEIVING), [form, viewerReady]);
   const goal = form.goal.trim() ? parseDash(form.goal) : null;
   const storyBytes = utf8Length(form.story);
   const spending = form.spending
@@ -193,14 +201,7 @@ export function FundraiserForm({ existing }: { existing?: Campaign }) {
     return (line.label.trim() !== '' || line.amount.trim() !== '') && (!line.label.trim() || credits === null || credits <= 0n);
   });
   const spendingError = halfFilled ? 'Give each spending item a name and an amount, or remove it.' : '';
-  const linkError = (() => {
-    if (!form.link.trim()) return '';
-    try {
-      return new URL(form.link.trim()).protocol === 'https:' ? '' : 'Use a link that starts with https://';
-    } catch {
-      return 'That is not a link. It should start with https://';
-    }
-  })();
+  const linkError = checkLink(form.link);
 
   const problems: string[][] = [
     [
@@ -221,7 +222,7 @@ export function FundraiserForm({ existing }: { existing?: Campaign }) {
 
   const go = (next: number) => {
     setStep(next);
-    setTouched(false);
+    setShowErrors(false);
     top.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   };
 
@@ -276,7 +277,13 @@ export function FundraiserForm({ existing }: { existing?: Campaign }) {
         cover,
         closed: form.closed,
       };
-      const id = existing ? (await source.updateCampaign(signer, existing, draft), existing.id) : await source.createCampaign(signer, draft);
+      let id: string;
+      if (existing) {
+        await source.updateCampaign(signer, existing, draft);
+        id = existing.id;
+      } else {
+        id = await source.createCampaign(signer, draft);
+      }
       dirty.current = false;
       if (!existing) {
         try {
@@ -293,7 +300,6 @@ export function FundraiserForm({ existing }: { existing?: Campaign }) {
     }
   };
 
-  const showErrors = touched;
   const stepProblems = problems[step] ?? [];
   const pictureUrl = removePicture ? null : (picture?.url ?? null);
 
@@ -417,7 +423,7 @@ export function FundraiserForm({ existing }: { existing?: Campaign }) {
             <div className="notice">
               <Icon name="wallet" />
               <div>
-                <strong>Where to find these.</strong> In DashPay Desktop, open Receive, choose Shielded, then Fundraising. It shows an address made for fundraising and the viewing key that goes with it. Copy both here.
+                <strong>Where to find these.</strong> In DashPay Desktop, open Receive, choose Shielded, then “Fundraising address and viewing key”. It shows an address made for fundraising and the viewing key that goes with it. Copy both here.
               </div>
             </div>
             <Field label="Shielded address" error={showErrors && !form.address.trim() ? 'Add the address donations go to.' : receiving.addressError} hint="Donations go straight to this address.">
@@ -436,7 +442,7 @@ export function FundraiserForm({ existing }: { existing?: Campaign }) {
               <label className="check check-box" data-invalid={showErrors && !form.understood}>
                 <input type="checkbox" checked={form.understood} onChange={(event) => update('understood', event.target.checked)} />
                 <span>
-                  <strong>I understand what publishing this key does.</strong> Anyone will be able to see every payment this account receives, now and later, and I cannot take the key back. I am using an account kept for fundraising, not my everyday one.
+                  <strong>I understand what publishing this key does.</strong> Anyone will be able to see every payment this wallet’s shielded balance receives, now and later, and when it spends and how much it keeps, though not who it pays. I cannot take the key back. I am using a wallet kept for fundraising, not my everyday one.
                 </span>
               </label>
             ) : null}
@@ -468,7 +474,7 @@ export function FundraiserForm({ existing }: { existing?: Campaign }) {
                   <strong>A few things are missing.</strong>
                   <ul className="problem-list">
                     {problems.flatMap((list, index) => list.map((problem) => (
-                      <li key={`${index}-${problem}`}><button type="button" className="link-btn" onClick={() => { go(index); setTouched(true); }}>{STEPS[index]}</button>: {problem}</li>
+                      <li key={`${index}-${problem}`}><button type="button" className="link-btn" onClick={() => { go(index); setShowErrors(true); }}>{STEPS[index]}</button>: {problem}</li>
                     )))}
                   </ul>
                 </div>
@@ -510,7 +516,7 @@ export function FundraiserForm({ existing }: { existing?: Campaign }) {
               type="button"
               className="btn"
               onClick={() => {
-                if (stepProblems.length > 0) setTouched(true);
+                if (stepProblems.length > 0) setShowErrors(true);
                 else go(step + 1);
               }}
             >

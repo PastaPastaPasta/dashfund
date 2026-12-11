@@ -29,7 +29,8 @@ export function Explore() {
   const search = params.get('q') ?? '';
 
   const set = (name: string, value: string) => {
-    const next = new URLSearchParams(params);
+    // Read from the address bar, not this render: two changes in a row must both stick.
+    const next = new URLSearchParams(location.search);
     if (value) next.set(name, value);
     else next.delete(name);
     setParams(next, { replace: true });
@@ -47,7 +48,7 @@ export function Explore() {
     });
     const total = (id: string) => raised(tallies.get(id)?.donations ?? []);
     const count = (id: string) => tallies.get(id)?.donations.length ?? 0;
-    return [...filtered].sort((a, b) => {
+    return filtered.sort((a, b) => {
       if (sort === 'raised') return total(b.id) > total(a.id) ? 1 : total(b.id) < total(a.id) ? -1 : 0;
       if (sort === 'donations') return count(b.id) - count(a.id);
       return (b.createdAt ?? 0) - (a.createdAt ?? 0);

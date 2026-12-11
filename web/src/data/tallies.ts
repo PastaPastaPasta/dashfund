@@ -6,7 +6,7 @@ import { openNotes } from '@/lib/scanpool';
 import { loadViewer, openView, type CampaignView } from '@/lib/viewer';
 import { source } from './index';
 import { TallyStore, countable } from './tallystore';
-import type { Campaign, Donation, Tally } from './types';
+import type { Campaign, Tally } from './types';
 
 function storage(): Storage | null {
   try {
@@ -33,7 +33,7 @@ export const tallyStore = new TallyStore<CampaignView>({
   dates: findDonationDates,
   storage: storage(),
   cacheKey: `dashfund:${NETWORK}:${CONTRACT_ID ?? 'none'}:tallies:v2`,
-  samples: 'sampleDonations' in source ? () => (source as unknown as { sampleDonations(): Map<string, Donation[]> }).sampleDonations() : null,
+  samples: source.sampleDonations ?? null,
   refreshMs: 30_000,
 });
 

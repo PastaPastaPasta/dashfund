@@ -11,7 +11,7 @@ const waiting = new Map<number, { resolve(found: Found[]): void; reject(error: E
 function dismiss(): void {
   for (const worker of team ?? []) worker.terminate();
   team = [];
-  for (const [, pending] of waiting) pending.reject(new Error('the workers stopped'));
+  for (const pending of waiting.values()) pending.reject(new Error('the workers stopped'));
   waiting.clear();
 }
 

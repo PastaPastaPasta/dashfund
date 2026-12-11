@@ -3,22 +3,17 @@
  * site: node scripts/testnet-approve.mjs <baseUrl> <reviewerRole>
  * Ticks "organizer can read payments" only where the viewing key matches the address.
  */
-import { chromium } from 'playwright-core';
-import { readState } from './lib.mjs';
+import { launchBrowser, readState, signInWithKey } from './lib.mjs';
 
 const [base, role] = process.argv.slice(2);
 const state = readState(role);
-const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome' });
+const browser = await launchBrowser();
 const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
 page.on('pageerror', (error) => console.error('page error:', error.message));
 try {
   await page.goto(`${base}/review`);
   await page.getByRole('button', { name: 'Sign in' }).last().click();
-  await page.getByRole('button', { name: 'Other ways to sign in' }).click();
-  await page.getByLabel('Identity ID').fill(state.identityId);
-  await page.getByLabel('High-level authentication key').fill(state.keys.find((entry) => entry.id === 2).wif);
-  await page.getByRole('button', { name: 'Sign in with this key' }).click();
-  await page.waitForSelector('.review-tabs', { timeout: 120_000 });
+  await signInWithKey(page, state, { waitFor: '.review-tabs' });
   await page.waitForSelector('.rrow h3 a, .empty', { timeout: 120_000 });
   let approved = 0;
   for (;;) {

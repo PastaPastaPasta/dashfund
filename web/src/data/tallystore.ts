@@ -36,6 +36,7 @@ export interface TallyDeps<V extends View = View> {
 }
 
 const PENDING: Tally = { status: 'pending', donations: [] };
+const UNVERIFIED: Tally = { status: 'unverified', donations: [] };
 
 /** True when the fundraiser published a viewing key that its total can be counted with. */
 export function countable(campaign: Pick<Campaign, 'viewingKey' | 'duplicate'>): boolean {
@@ -128,7 +129,7 @@ export class TallyStore<V extends View = View> {
     if (this.deps.samples) {
       const samples = this.deps.samples();
       for (const campaign of campaigns) {
-        this.set(campaign.id, countable(campaign) ? { status: 'ready', donations: samples.get(campaign.id) ?? [] } : { status: 'unverified', donations: [] });
+        this.set(campaign.id, countable(campaign) ? { status: 'ready', donations: samples.get(campaign.id) ?? [] } : UNVERIFIED);
       }
       this.emit();
       return;
@@ -137,21 +138,22 @@ export class TallyStore<V extends View = View> {
     this.load();
     let added = false;
     for (const campaign of campaigns) {
-      const fingerprint = campaign.viewingKey && countable(campaign) ? `${campaign.address}:${toHex(campaign.viewingKey)}` : null;
+      const key = countable(campaign) ? campaign.viewingKey : null;
+      const fingerprint = key ? `${campaign.address}:${toHex(key)}` : null;
       const known = this.tracked.get(campaign.id);
       if (known && known.fingerprint === fingerprint) continue;
       if (known) {
         this.tracked.delete(campaign.id);
         this.retire(known.view);
       }
-      const view = fingerprint && campaign.viewingKey ? this.deps.view(campaign.viewingKey, campaign.address) : null;
-      if (!fingerprint || !view) {
-        this.set(campaign.id, { status: 'unverified', donations: [] });
+      const view = key ? this.deps.view(key, campaign.address) : null;
+      if (!key || !fingerprint || !view) {
+        this.set(campaign.id, UNVERIFIED);
         continue;
       }
       const cached = this.cache.get(campaign.id);
       const resumable = cached?.fingerprint === fingerprint;
-      this.tracked.set(campaign.id, { id: campaign.id, view, fingerprint, key: campaign.viewingKey!, address: campaign.address, reached: resumable ? this.cacheAt : 0n });
+      this.tracked.set(campaign.id, { id: campaign.id, view, fingerprint, key, address: campaign.address, reached: resumable ? this.cacheAt : 0n });
       this.set(campaign.id, { status: 'pending', donations: resumable ? cached.donations : [] });
       added = true;
     }
@@ -224,7 +226,7 @@ export class TallyStore<V extends View = View> {
       const end = await this.scan(scanning, this.seen, null);
       for (const tracked of scanning.values()) tracked.reached = end;
       this.seen = end;
-      for (const entry of [...scanning].filter(current)) this.set(entry[0], { ...this.get(entry[0]), status: 'ready' });
+      for (const [id] of [...scanning].filter(current)) this.set(id, { ...this.get(id), status: 'ready' });
       this.save();
       this.emit();
       this.date();

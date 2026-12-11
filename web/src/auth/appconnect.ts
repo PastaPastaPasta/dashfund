@@ -135,7 +135,7 @@ function base64urlEncode(bytes: Uint8Array): string {
 function connectionId(): Uint8Array {
   try {
     const stored = localStorage.getItem(CONNECTION_KEY);
-    if (stored && /^[0-9a-f]{32}$/.test(stored)) return Uint8Array.from(stored.match(/../g)!, (pair) => parseInt(pair, 16));
+    if (stored && /^[0-9a-f]{32}$/.test(stored)) return fromHex(stored);
     const fresh = crypto.getRandomValues(new Uint8Array(16));
     localStorage.setItem(CONNECTION_KEY, toHex(fresh));
     return fresh;

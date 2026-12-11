@@ -62,7 +62,6 @@ test.describe('Dashboard', () => {
     await page.getByRole('checkbox', { name: /Close this fundraiser/ }).check();
     await page.getByRole('button', { name: 'Save changes' }).click();
 
-    // Public page shows Closed badge and disables Donate button
     await expect(page).toHaveURL(new RegExp(`/f/${SAMPLE_IDS.library}$`));
     await expect(page.locator('.fchips')).toContainText('Closed');
     await expect(page.locator('.fside').getByRole('button', { name: 'This fundraiser is closed' })).toBeDisabled();
@@ -74,7 +73,6 @@ test.describe('Dashboard', () => {
     await expect(page.locator('.own-list .own').first()).toContainText('Closed');
     await expect(page.locator('.own-list .own').first()).toContainText('Not asking for donations.');
 
-    // Explore no longer lists the closed fundraiser
     await openNavLink(page, 'Explore', isMobile);
     await expect(page.locator('a.ccard')).toHaveCount(7);
     await expect(page.getByText('Rebuild the flooded reading room in Barangay Lahug')).toHaveCount(0);
