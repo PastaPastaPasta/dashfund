@@ -36,8 +36,8 @@ test.describe('Explore page', () => {
     await page.getByLabel('Category').selectOption('');
     await expect(cards).toHaveCount(8);
 
-    // Verified totals only hides the unverified meetup campaign
-    const verifiedCheckbox = page.getByRole('checkbox', { name: 'Verified totals only' });
+    // Only fundraisers with a public viewing key: hides the meetup campaign, which has none
+    const verifiedCheckbox = page.getByRole('checkbox', { name: 'With a public viewing key' });
     await verifiedCheckbox.click();
     await expect(verifiedCheckbox).toBeChecked();
     await expect(page).toHaveURL(/verified=1/);

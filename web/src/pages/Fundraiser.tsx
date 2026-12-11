@@ -7,6 +7,7 @@ import { CountNote } from '@/components/CountNote';
 import { Cover } from '@/components/Cover';
 import { Dialog } from '@/components/Dialog';
 import { DonateDialog } from '@/components/DonateDialog';
+import { Figure } from '@/components/Figure';
 import { Icon } from '@/components/Icon';
 import { Redacted } from '@/components/Redacted';
 import { useToast } from '@/components/Toast';
@@ -203,7 +204,7 @@ function Recent({ tally }: { tally: Tally }) {
     <div className="recent">
       <h3>Recent donations</h3>
       {loading ? (
-        <ul>{[0, 1, 2].map((row) => <li key={row}><span className="skeleton">anonymous donor</span><span className="skeleton">0.00 DASH</span></li>)}</ul>
+        <ul aria-hidden="true">{[0, 1, 2].map((row) => <li key={row}><span className="skeleton">anonymous donor</span><span className="skeleton">0.00 DASH</span></li>)}</ul>
       ) : tally.donations.length === 0 ? (
         <p className="muted recent-empty">None yet. Yours can be the first.</p>
       ) : (
@@ -234,16 +235,16 @@ function Sidebar({ campaign, tally, onDonate, onShare }: { campaign: Campaign; t
         {unverified ? (
           <p className="fside-total fside-unknown">Total not published</p>
         ) : (
-          <p className="fside-total num"><span className={loading ? 'skeleton' : undefined}>{formatDash(total, 4)}</span> <small>DASH</small></p>
+          <p className="fside-total num"><Figure known={!loading} note="Total not counted yet">{formatDash(total, 4)}</Figure> <small aria-hidden={loading || undefined}>DASH</small></p>
         )}
         <p className="muted">{campaign.goal ? `raised of ${formatDashShort(campaign.goal)} DASH goal` : unverified ? 'No goal set' : 'raised so far'}</p>
       </div>
-      <div className="progress" data-size="lg" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(100, percent))} aria-label="Raised so far">
+      <div className="progress" data-size="lg" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={unverified || loading ? undefined : Math.round(Math.min(100, percent))} aria-label="Raised so far">
         <span style={{ width: `${unverified || loading ? 0 : Math.max(Math.min(100, percent), total > 0n ? 2 : 0)}%` }} />
       </div>
       <dl className="fside-stats">
-        <div><dt>Donations</dt><dd className="num">{unverified ? '–' : <span className={loading ? 'skeleton' : undefined}>{tally.donations.length}</span>}</dd></div>
-        <div><dt>Funded</dt><dd className="num">{unverified || !campaign.goal ? '–' : <span className={loading ? 'skeleton' : undefined}>{percent >= 10 ? Math.floor(percent) : Math.floor(percent * 10) / 10}%</span>}</dd></div>
+        <div><dt>Donations</dt><dd className="num">{unverified ? '–' : <Figure known={!loading}>{tally.donations.length}</Figure>}</dd></div>
+        <div><dt>Funded</dt><dd className="num">{unverified || !campaign.goal ? '–' : <Figure known={!loading}>{percent >= 10 ? Math.floor(percent) : Math.floor(percent * 10) / 10}%</Figure>}</dd></div>
         <div><dt>Running</dt><dd className="num">{campaign.createdAt ? plural(daysRunning(campaign.createdAt), 'day') : '–'}</dd></div>
       </dl>
       {unverified ? null : <CountNote tallies={[tally]} one counted="Counted in your browser from the published viewing key. Anyone can count it again." />}
@@ -322,7 +323,7 @@ function FundraiserSkeleton() {
         <div className="fcover"><div className="cover skeleton" /></div>
       </div>
       <aside className="fside panel">
-        <div className="fside-amount"><p className="fside-total"><span className="skeleton">0.0000 DASH</span></p><p><span className="skeleton">raised of 100 DASH goal</span></p></div>
+        <div className="fside-amount" aria-hidden="true"><p className="fside-total"><span className="skeleton">0.0000 DASH</span></p><p><span className="skeleton">raised of 100 DASH goal</span></p></div>
         <div className="progress" data-size="lg"><span style={{ width: 0 }} /></div>
         <button type="button" className="btn btn-lg btn-block" disabled>Donate privately</button>
       </aside>
@@ -455,7 +456,7 @@ export function Fundraiser() {
 
       <div className="fsticky">
         <div>
-          <strong className="num">{tally.status === 'unverified' ? 'Not verified' : <span className={tally.basis === 'none' ? 'skeleton' : undefined}>{formatDashShort(raised(tally.donations))} DASH</span>}</strong>
+          <strong className="num">{tally.status === 'unverified' ? 'Not verified' : <Figure known={tally.basis !== 'none'} note="Total not counted yet">{formatDashShort(raised(tally.donations))} DASH</Figure>}</strong>
           <span className="muted">{campaign.goal && tally.status !== 'unverified' ? `of ${formatDashShort(campaign.goal)}` : ''}</span>
         </div>
         <button type="button" className="btn" disabled={campaign.closed || campaign.duplicate} onClick={() => setDonating(true)}>Donate privately</button>

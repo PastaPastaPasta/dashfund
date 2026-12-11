@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CampaignCard, CampaignCardSkeleton } from '@/components/CampaignCard';
+import { CountNote } from '@/components/CountNote';
 import { Icon } from '@/components/Icon';
 import { useCampaigns } from '@/data/hooks';
 import { tallyOf, useTallies } from '@/data/tallies';
@@ -36,8 +37,10 @@ export function Explore() {
     setParams(next, { replace: true });
   };
 
+  const all = useMemo(() => (query.data?.campaigns ?? []).filter((campaign) => campaign.reviewed !== false && !campaign.duplicate && !campaign.closed), [query.data]);
+  const listedTallies = useMemo(() => all.map((campaign) => tallyOf(tallies, campaign)), [all, tallies]);
+
   const listed = useMemo(() => {
-    const all = (query.data?.campaigns ?? []).filter((campaign) => campaign.reviewed !== false && !campaign.duplicate && !campaign.closed);
     const words = search.toLowerCase().split(/\s+/).filter(Boolean);
     const filtered = all.filter((campaign) => {
       if (kind && campaign.kind !== kind) return false;
@@ -53,7 +56,7 @@ export function Explore() {
       if (sort === 'donations') return count(b.id) - count(a.id);
       return (b.createdAt ?? 0) - (a.createdAt ?? 0);
     });
-  }, [query.data, kind, category, sort, verifiedOnly, search, tallies]);
+  }, [all, kind, category, sort, verifiedOnly, search, tallies]);
 
   const used = useMemo(() => new Set((query.data?.campaigns ?? []).map((campaign) => campaign.category)), [query.data]);
 
@@ -94,9 +97,11 @@ export function Explore() {
         </label>
         <label className="check">
           <input type="checkbox" checked={verifiedOnly} onChange={(event) => set('verified', event.target.checked ? '1' : '')} />
-          <span>Verified totals only</span>
+          <span>With a public viewing key</span>
         </label>
       </div>
+
+      <CountNote tallies={listedTallies} list={query} one={false} counted="Counted in your browser from the fundraisers’ public viewing keys. Anyone can count them again." compact />
 
       {query.isError && !query.data ? (
         <div className="empty">

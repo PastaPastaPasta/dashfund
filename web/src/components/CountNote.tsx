@@ -8,8 +8,25 @@ import { Icon } from './Icon';
 type State = 'counted' | 'checking' | 'counting' | 'updating' | 'failed';
 const STATES: State[] = ['counted', 'checking', 'counting', 'updating', 'failed'];
 
-function stateOf(tallies: Tally[], loading: boolean): State {
-  if (loading) return 'counting';
+/** The read of the fundraisers whose totals are on screen. */
+export interface ListRead {
+  data: unknown;
+  isError: boolean;
+  isFetching: boolean;
+  refetch(): unknown;
+}
+
+type ListState = 'loading' | 'failed' | 'ready';
+
+function listStateOf(list: ListRead | undefined): ListState {
+  if (!list || list.data !== undefined) return 'ready';
+  return list.isError ? 'failed' : 'loading';
+}
+
+/** Totals are only ever called counted once there is a list of fundraisers they are the totals of. */
+function stateOf(tallies: Tally[], list: ListState): State {
+  if (list === 'failed') return 'failed';
+  if (list === 'loading') return 'counting';
   const live = tallies.filter((tally) => tally.status !== 'unverified');
   if (live.some((tally) => tally.status === 'stale')) return 'failed';
   if (live.every((tally) => tally.status === 'ready')) return 'counted';
@@ -25,10 +42,18 @@ function payments(progress: TallyProgress): string {
 }
 
 function Bar({ progress }: { progress: TallyProgress }) {
-  const share = progress.size ? Math.min(1, progress.tried / progress.size) : null;
+  const size = progress.size || null;
   return (
-    <span className="count-bar" data-indeterminate={share === null} aria-hidden="true">
-      <span style={share === null ? undefined : { width: `${Math.max(2, share * 100)}%` }} />
+    <span
+      className="count-bar"
+      data-indeterminate={size === null}
+      role="progressbar"
+      aria-label="Payments checked"
+      aria-valuemin={0}
+      aria-valuemax={size ?? undefined}
+      aria-valuenow={size === null ? undefined : Math.min(progress.tried, size)}
+    >
+      <span style={size === null ? undefined : { width: `${Math.max(2, Math.min(1, progress.tried / size) * 100)}%` }} />
     </span>
   );
 }
@@ -36,40 +61,44 @@ function Bar({ progress }: { progress: TallyProgress }) {
 /**
  * Says where the totals on screen come from and how far counting them here has got. Every
  * wording is laid out in the same place at once, the inactive ones hidden, so the line keeps
- * its height whichever is showing.
+ * its height whichever is showing. Only the sentence is announced, from a live region of its
+ * own; the count of payments changes with every chunk and is left for the reader to look at.
  */
-export function CountNote({ tallies, loading = false, one, counted, tone }: { tallies: Tally[]; loading?: boolean; one: boolean; counted: ReactNode; tone?: 'night' }) {
+export function CountNote({ tallies, list, one, counted, tone, compact = false }: { tallies: Tally[]; list?: ListRead; one: boolean; counted: string; tone?: 'night'; compact?: boolean }) {
   const progress = useTallyProgress();
-  const state = stateOf(tallies, loading);
+  const listState = listStateOf(list);
+  const state = stateOf(tallies, listState);
   const known = tallies.some((tally) => tally.status !== 'unverified' && tally.basis !== 'none');
   const it = one ? 'it' : 'them';
   const when = progress.publishedAt ? timeAgo(progress.publishedAt) : 'earlier';
+  const retrying = listState === 'failed' ? list!.isFetching : progress.counting;
   const busy = (
     <>
       <Bar progress={progress} />
       <span className="num">{payments(progress)}</span>
     </>
   );
-  const variants: Record<State, [ReactNode, ReactNode]> = {
+  const variants: Record<State, [string, ReactNode]> = {
     counted: [counted, progress.size === null ? null : <span className="num">All {progress.size.toLocaleString('en-US')} payments in the pool checked</span>],
     checking: [`${one ? 'Total' : 'Totals'} published ${when}. Checking ${it} in your browser…`, busy],
     counting: [`Counting donations in your browser… ${one ? 'The total appears' : 'Totals appear'} once every payment is checked.`, busy],
     updating: ['Counted here on an earlier visit. Checking for new donations…', busy],
     failed: [
-      <>
-        <Icon name="alert" size={16} />
-        {known ? `Could not reach Dash Platform, so ${one ? 'this total is' : 'these numbers are'} not checked yet.` : 'Could not reach Dash Platform to count the donations.'}
-      </>,
-      <button type="button" className="link-btn" disabled={progress.counting} onClick={() => void tallyStore.refresh()}>
-        {progress.counting ? 'Trying again…' : 'Try again'}
+      known ? `Could not reach Dash Platform, so ${one ? 'this total is' : 'these numbers are'} not checked yet.` : 'Could not reach Dash Platform to count the donations.',
+      <button type="button" className="link-btn" disabled={retrying} onClick={() => void (listState === 'failed' ? list!.refetch() : tallyStore.refresh())}>
+        {retrying ? 'Trying again…' : 'Try again'}
       </button>,
     ],
   };
   return (
-    <div className="count-note" data-tone={tone} data-state={state} role="status">
+    <div className="count-note" data-tone={tone} data-state={state} data-compact={compact || undefined}>
+      <p className="sr-only" role="status">{variants[state][0]}</p>
       {STATES.map((candidate) => (
         <div key={candidate} className="count-note-variant" data-active={candidate === state} inert={candidate !== state}>
-          <p>{variants[candidate][0]}</p>
+          <p aria-hidden="true">
+            {candidate === 'failed' ? <Icon name="alert" size={16} /> : null}
+            {variants[candidate][0]}
+          </p>
           <p className="count-meta">{variants[candidate][1]}</p>
         </div>
       ))}

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { CampaignCard, CampaignCardSkeleton } from '@/components/CampaignCard';
 import { CountNote } from '@/components/CountNote';
 import { Cover } from '@/components/Cover';
+import { Figure } from '@/components/Figure';
 import { Icon } from '@/components/Icon';
 import { Redacted } from '@/components/Redacted';
 import { Faq, Journey, KeyExplainer } from '@/components/Sections';
@@ -69,11 +70,11 @@ function HeroLedger({ campaign, tally }: { campaign: Campaign | null; tally: Tal
       <div className="ledger-body">
         <p className="ledger-title">{campaign.title}</p>
         <p className="ledger-amount">
-          <strong className="num"><span className={unknown ? 'skeleton' : undefined}>{formatDashShort(total)} DASH</span></strong>
+          <strong className="num"><Figure known={!unknown} note="Total not counted yet">{formatDashShort(total)} DASH</Figure></strong>
           {campaign.goal ? <span className="muted"> of {formatDashShort(campaign.goal)}</span> : null}
         </p>
         <div className="progress" data-size="lg"><span style={{ width: `${unknown ? 0 : Math.max(percent, total > 0n ? 2 : 0)}%` }} /></div>
-        <ul className="ledger-rows">
+        <ul className="ledger-rows" aria-hidden={unknown || undefined}>
           {unknown ? [0, 1, 2].map((row) => (
             <li key={row}><span className="skeleton">anonymous donor</span><span className="skeleton">0.00 DASH</span></li>
           )) : donations.slice(0, 3).map((donation) => (
@@ -145,7 +146,8 @@ export function Home() {
   const counted = useRecent(listed);
   const { recent, total, count } = counted;
   const loading = query.isPending;
-  const settled = !loading && counted.settled;
+  const read = query.data !== undefined;
+  const settled = read && counted.settled;
   const countedNote = 'Counted in your browser from the fundraisers’ public viewing keys. Anyone can count it again.';
 
   const featured = useMemo(() => {
@@ -180,12 +182,12 @@ export function Home() {
         <div className="stats">
           <div className="stats-main">
             <p className="stats-label">Raised on {APP_NAME} so far</p>
-            <p className="stats-total num"><span className={settled ? undefined : 'skeleton'}>{formatDash(total, 4)}</span> <small>DASH</small></p>
-            <CountNote tallies={counted.listed} loading={loading} one={false} counted={countedNote} tone="night" />
+            <p className="stats-total num"><Figure known={settled}>{formatDash(total, 4)}</Figure> <small aria-hidden={settled ? undefined : true}>DASH</small></p>
+            <CountNote tallies={counted.listed} list={query} one={false} counted={countedNote} tone="night" />
           </div>
           <dl className="stats-side">
-            <div><dt>Private donations</dt><dd className="num"><span className={settled ? undefined : 'skeleton'}>{count.toLocaleString('en-US')}</span></dd></div>
-            <div><dt>Fundraisers live</dt><dd className="num"><span className={loading ? 'skeleton' : undefined}>{listed.length}</span></dd></div>
+            <div><dt>Private donations</dt><dd className="num"><Figure known={settled}>{count.toLocaleString('en-US')}</Figure></dd></div>
+            <div><dt>Fundraisers live</dt><dd className="num"><Figure known={read} note="not read yet">{listed.length}</Figure></dd></div>
           </dl>
         </div>
       </section>

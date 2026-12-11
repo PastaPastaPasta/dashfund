@@ -1086,6 +1086,7 @@ a.ccard:focus-visible {
 
 /* Where the totals come from, and how far counting them has got */
 .count-note {
+  position: relative;
   display: grid;
   margin-top: 12px;
   font-size: 15px;
@@ -1105,7 +1106,8 @@ a.ccard:focus-visible {
 }
 
 .count-note-variant > p {
-  max-width: 52ch;
+  max-width: 60ch;
+  text-wrap: wrap;
 }
 
 .count-note-variant > p > svg {
@@ -1121,6 +1123,28 @@ a.ccard:focus-visible {
   min-height: 1.45em;
   font-size: 0.93em;
   opacity: 0.9;
+}
+
+.count-note[data-compact] {
+  margin: 0 0 var(--s-5);
+  font-size: 14px;
+}
+
+@media (min-width: 760px) {
+  .count-note[data-compact] .count-note-variant {
+    grid-template-columns: auto auto;
+    justify-content: start;
+    align-items: center;
+    column-gap: var(--s-4);
+  }
+
+  .count-note[data-compact] .count-note-variant > p {
+    max-width: none;
+  }
+
+  .count-note[data-compact] .count-bar {
+    flex-basis: 140px;
+  }
 }
 
 .count-meta .num {
