@@ -5,8 +5,8 @@ import type { Tally } from '@/data/types';
 import { timeAgo } from '@/lib/format';
 import { Icon } from './Icon';
 
-type State = 'counted' | 'checking' | 'counting' | 'updating' | 'failed';
-const STATES: State[] = ['counted', 'checking', 'counting', 'updating', 'failed'];
+type State = 'counted' | 'checking' | 'counting' | 'updating' | 'failed' | 'behind' | 'keyless';
+const STATES: State[] = ['counted', 'checking', 'counting', 'updating', 'failed', 'behind', 'keyless'];
 
 /** The read of the fundraisers whose totals are on screen. */
 export interface ListRead {
@@ -24,11 +24,12 @@ function listStateOf(list: ListRead | undefined): ListState {
 }
 
 /** Totals are only ever called counted once there is a list of fundraisers they are the totals of. */
-function stateOf(tallies: Tally[], list: ListState): State {
+function stateOf(tallies: Tally[], list: ListState, behind: boolean): State {
   if (list === 'failed') return 'failed';
   if (list === 'loading') return 'counting';
   const live = tallies.filter((tally) => tally.status !== 'unverified');
-  if (live.some((tally) => tally.status === 'stale')) return 'failed';
+  if (tallies.length > 0 && live.length === 0) return 'keyless';
+  if (live.some((tally) => tally.status === 'stale')) return behind ? 'behind' : 'failed';
   if (live.every((tally) => tally.status === 'ready')) return 'counted';
   if (live.some((tally) => tally.basis === 'published')) return 'checking';
   if (live.every((tally) => tally.basis === 'counted')) return 'updating';
@@ -67,7 +68,7 @@ function Bar({ progress }: { progress: TallyProgress }) {
 export function CountNote({ tallies, list, one, counted, tone, compact = false }: { tallies: Tally[]; list?: ListRead; one: boolean; counted: string; tone?: 'night'; compact?: boolean }) {
   const progress = useTallyProgress();
   const listState = listStateOf(list);
-  const state = stateOf(tallies, listState);
+  const state = stateOf(tallies, listState, progress.behind);
   const known = tallies.some((tally) => tally.status !== 'unverified' && tally.basis !== 'none');
   const it = one ? 'it' : 'them';
   const when = progress.publishedAt ? timeAgo(progress.publishedAt) : 'earlier';
@@ -78,17 +79,20 @@ export function CountNote({ tallies, list, one, counted, tone, compact = false }
       <span className="num">{payments(progress)}</span>
     </>
   );
+  const retry = (
+    <button type="button" className="link-btn" disabled={retrying} onClick={() => void (listState === 'failed' ? list!.refetch() : tallyStore.refresh())}>
+      {retrying ? 'Trying again…' : 'Try again'}
+    </button>
+  );
+  const unchecked = known ? `${one ? 'this total is' : 'these numbers are'} not checked yet.` : 'the donations are not counted yet.';
   const variants: Record<State, [string, ReactNode]> = {
     counted: [counted, progress.counted === null ? null : <span className="num">All {progress.counted.toLocaleString('en-US')} payments in the pool checked</span>],
     checking: [`${one ? 'Total' : 'Totals'} published ${when}. Checking ${it} in your browser…`, busy],
     counting: [`Counting donations in your browser… ${one ? 'The total appears' : 'Totals appear'} once every payment is checked.`, busy],
     updating: ['Counted here on an earlier visit. Checking for new donations…', busy],
-    failed: [
-      known ? `Could not reach Dash Platform, so ${one ? 'this total is' : 'these numbers are'} not checked yet.` : 'Could not reach Dash Platform to count the donations.',
-      <button type="button" className="link-btn" disabled={retrying} onClick={() => void (listState === 'failed' ? list!.refetch() : tallyStore.refresh())}>
-        {retrying ? 'Trying again…' : 'Try again'}
-      </button>,
-    ],
+    failed: [known ? `Could not reach Dash Platform, so ${unchecked}` : 'Could not reach Dash Platform to count the donations.', retry],
+    behind: [`A Dash Platform node is out of date, so ${unchecked}`, retry],
+    keyless: ['None of these fundraisers has published a viewing key yet, so there is no total to count.', null],
   };
   return (
     <div className="count-note" data-tone={tone} data-state={state} data-compact={compact || undefined}>
@@ -96,7 +100,7 @@ export function CountNote({ tallies, list, one, counted, tone, compact = false }
       {STATES.map((candidate) => (
         <div key={candidate} className="count-note-variant" data-active={candidate === state} inert={candidate !== state}>
           <p aria-hidden="true">
-            {candidate === 'failed' ? <Icon name="alert" size={16} /> : null}
+            {candidate === 'failed' || candidate === 'behind' ? <Icon name="alert" size={16} /> : null}
             {variants[candidate][0]}
           </p>
           <p className="count-meta">{variants[candidate][1]}</p>

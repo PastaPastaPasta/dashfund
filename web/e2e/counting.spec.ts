@@ -9,6 +9,10 @@ interface Rehearsal {
   holdFrom?: number | null;
   /** Reading the fundraisers fails while this is set. */
   listFails?: boolean;
+  /** The pool answers as if it ended here while this is set. */
+  lag?: number | null;
+  /** No fundraiser publishes a viewing key. */
+  keyless?: boolean;
 }
 
 async function rehearse(page: Page, settings: Rehearsal): Promise<void> {
@@ -212,5 +216,58 @@ test.describe('Counting donations on a first visit', () => {
     await expect(note).toContainText('Counted in your browser from the fundraisers’ public viewing keys.', { timeout: 15_000, useInnerText: true });
     expect(await box(page, '.page > .count-note')).toEqual(before);
     expect((await box(page, '.grid-cards')).y).toEqual(grid.y);
+  });
+  test('says when a node answers with fewer payments than the pool holds that it is out of date, keeps the published numbers, then counts', async ({ page }) => {
+    await rehearse(page, { chunkMs: 100, published: true, lag: 4096 });
+    await page.goto('/');
+
+    const stats = page.locator('.stats');
+    const note = stats.locator('.count-note');
+    await expect(note).toContainText('A Dash Platform node is out of date, so these numbers are not checked yet.', { timeout: 15_000, useInnerText: true });
+    await expect(note).not.toContainText('Could not reach', { useInnerText: true });
+    await expect(note.getByRole('button', { name: /Try again/ })).toBeVisible();
+    await expectShown(stats.locator('.stats-total'), /^\d+(\.\d+)? DASH$/);
+    expect(await stats.getByRole('status').ariaSnapshot()).toContain('A Dash Platform node is out of date');
+    const before = await box(page, '.stats');
+
+    await settle(page, { lag: null });
+    await expect(note).toContainText('Counted in your browser from the fundraisers’ public viewing keys.', { timeout: 20_000, useInnerText: true });
+    await expect(stats.locator('.stats-total')).toContainText('199.95');
+    expect(await box(page, '.stats')).toEqual(before);
+  });
+
+  test('says on a fundraiser’s page that a node answered short of the pool, in the singular', async ({ page }) => {
+    await rehearse(page, { chunkMs: 100, published: true, lag: 4096 });
+    await page.goto(`/f/${SAMPLE_IDS.code}`);
+
+    const note = page.locator('.fside .count-note');
+    await expect(note).toContainText('A Dash Platform node is out of date, so this total is not checked yet.', { timeout: 15_000, useInnerText: true });
+    await expect(note.getByRole('button', { name: /Try again/ })).toBeVisible();
+    const before = await box(page, '.fside .count-note');
+    await settle(page, { lag: null });
+    await expect(note).toContainText('Counted in your browser from the published viewing key.', { timeout: 20_000, useInnerText: true });
+    expect(await box(page, '.fside .count-note')).toEqual(before);
+  });
+
+  test('says there is no total to count when no listed fundraiser has a viewing key', async ({ page }) => {
+    await rehearse(page, { chunkMs: 100, published: false, keyless: true });
+    await page.goto('/');
+
+    const stats = page.locator('.stats');
+    const note = stats.locator('.count-note');
+    const keyless = 'None of these fundraisers has published a viewing key yet, so there is no total to count.';
+    await expect(note).toContainText(keyless, { useInnerText: true });
+    await expect(note).not.toContainText('Counted in your browser', { useInnerText: true });
+    await expect(note).not.toContainText('payments in the pool checked', { useInnerText: true });
+    expect(await stats.getByRole('status').ariaSnapshot()).toContain(keyless);
+    await expectUncounted(stats.locator('.stats-total'), /no total to count/);
+    await expectUncounted(stats.locator('.stats-side dd').first(), /no total to count/);
+    await expectShown(stats.locator('.stats-side dd').nth(1), /^8$/);
+
+    await page.goto('/explore');
+    const explore = page.locator('.page > .count-note');
+    await expect(explore).toContainText(keyless, { useInnerText: true });
+    await expect(explore).not.toContainText('Counted in your browser', { useInnerText: true });
+    await expect(explore).not.toContainText('payments in the pool checked', { useInnerText: true });
   });
 });

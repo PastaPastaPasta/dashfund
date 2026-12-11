@@ -98,7 +98,8 @@ function fromDraft(draft: CampaignDraft): Pick<Campaign, 'title' | 'summary' | '
  * pool of notes that the real tally store counts, a chunk every `chunkMs`. With `published`,
  * the page first gets totals as a published snapshot would carry them, a little out of date.
  * The first `failures` reads of the pool fail. Reads from `holdFrom` on wait until the test
- * sets it to null. While `listFails` is set, reading the fundraisers fails.
+ * sets it to null. While `listFails` is set, reading the fundraisers fails. While `lag` is set,
+ * the pool answers as if it ended there. With `keyless`, no fundraiser publishes a viewing key.
  */
 interface RehearsalSettings {
   chunkMs: number;
@@ -106,6 +107,8 @@ interface RehearsalSettings {
   failures?: number;
   holdFrom?: number | null;
   listFails?: boolean;
+  lag?: number | null;
+  keyless?: boolean;
 }
 
 // Only the sample-data build reads the test's settings; any other build never looks for them.
@@ -168,7 +171,8 @@ async function rehearsedNotes(position: bigint): Promise<PoolNote[]> {
   }
   const byPosition = new Map([...pool.values()].map(({ donation }) => [donation.position, donation.commitment]));
   const notes: PoolNote[] = [];
-  for (let at = position; at < position + BigInt(NOTE_CHUNK) && at < BigInt(POOL_SIZE); at++) {
+  const end = BigInt(Math.min(POOL_SIZE, REHEARSAL!.lag ?? POOL_SIZE));
+  for (let at = position; at < position + BigInt(NOTE_CHUNK) && at < end; at++) {
     const commitment = byPosition.get(at);
     notes.push({ cmx: commitment ? fromHex(commitment) : new Uint8Array(32), nullifier: new Uint8Array(32), encryptedNote: new Uint8Array() });
   }
@@ -185,7 +189,7 @@ export const fixtureSource: DataSource = {
     await delay();
     if (REHEARSAL?.listFails) throw new Error('the sample list is unreachable');
     const listed = all.filter((campaign) => campaign.reviewed || campaign.id === linkedId);
-    return { campaigns: settleSharedAddresses(listed.map((campaign) => ({ ...campaign }))), curated: true };
+    return { campaigns: settleSharedAddresses(listed.map((campaign) => ({ ...campaign, ...(REHEARSAL?.keyless ? { viewingKey: null } : {}) }))), curated: true };
   },
 
   async listOwnCampaigns(ownerId) {

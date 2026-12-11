@@ -147,7 +147,9 @@ export function Home() {
   const { recent, total, count } = counted;
   const loading = query.isPending;
   const read = query.data !== undefined;
-  const settled = read && counted.settled;
+  const keyless = listed.length > 0 && counted.listed.every((tally) => tally.status === 'unverified');
+  const settled = read && counted.settled && !keyless;
+  const uncounted = keyless ? 'no total to count' : undefined;
   const countedNote = 'Counted in your browser from the fundraisers’ public viewing keys. Anyone can count it again.';
 
   const featured = useMemo(() => {
@@ -182,11 +184,11 @@ export function Home() {
         <div className="stats">
           <div className="stats-main">
             <p className="stats-label">Raised on {APP_NAME} so far</p>
-            <p className="stats-total num"><Figure known={settled}>{formatDash(total, 4)}</Figure> <small aria-hidden={settled ? undefined : true}>DASH</small></p>
+            <p className="stats-total num"><Figure known={settled} note={uncounted}>{formatDash(total, 4)}</Figure> <small aria-hidden={settled ? undefined : true}>DASH</small></p>
             <CountNote tallies={counted.listed} list={query} one={false} counted={countedNote} tone="night" />
           </div>
           <dl className="stats-side">
-            <div><dt>Private donations</dt><dd className="num"><Figure known={settled}>{count.toLocaleString('en-US')}</Figure></dd></div>
+            <div><dt>Private donations</dt><dd className="num"><Figure known={settled} note={uncounted}>{count.toLocaleString('en-US')}</Figure></dd></div>
             <div><dt>Fundraisers live</dt><dd className="num"><Figure known={read} note="not read yet">{listed.length}</Figure></dd></div>
           </dl>
         </div>

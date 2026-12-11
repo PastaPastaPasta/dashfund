@@ -1214,6 +1214,7 @@ a.ccard:focus-visible {
   background: #fff;
 }
 
-.count-note:not([data-tone='night'])[data-state='failed'] {
+.count-note:not([data-tone='night'])[data-state='failed'],
+.count-note:not([data-tone='night'])[data-state='behind'] {
   color: var(--caution);
 }
