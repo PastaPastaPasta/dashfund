@@ -4,11 +4,19 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "wasm": "../scripts/build-wasm.sh"
+    "wasm": "../scripts/build-wasm.sh",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
   },
   "dependencies": {
     "@dashevo/dashcore-lib": "^0.25.0",
     "@dashevo/evo-sdk": "5.1.1",
-    "bs58": "^6.0.0"
+    "bs58": "^6.0.0",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.2",
+    "vite": "^7.3.8"
   }
 }

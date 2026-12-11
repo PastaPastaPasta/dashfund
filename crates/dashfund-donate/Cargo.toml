@@ -1,0 +1,12 @@
+[package]
+name = "dashfund-donate"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Builds a shielded donation funded directly by a Core asset lock"
+publish = false
+
+[dependencies]
+dpp = { git = "https://github.com/dashpay/platform", tag = "v5.1.1", features = ["shielded-client"] }
+grovedb-commitment-tree = { git = "https://github.com/dashpay/grovedb", tag = "v7.0.0" }
+hex = "0.4"

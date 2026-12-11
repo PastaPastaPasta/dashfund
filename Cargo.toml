@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/dashfund-view"]
+members = ["crates/dashfund-view", "crates/dashfund-donate"]
 
 [profile.release]
 opt-level = "s"

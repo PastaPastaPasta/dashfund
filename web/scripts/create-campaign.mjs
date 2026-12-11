@@ -45,6 +45,7 @@ try {
       $dataContractId: bs58.decode(contract.contractId),
       $type: 'campaign',
       $revision: 1n,
+      $entropy: crypto.getRandomValues(new Uint8Array(32)),
       ...data,
     },
     PlatformVersion.current(),
