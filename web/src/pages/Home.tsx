@@ -129,7 +129,13 @@ function Shelf({ title, subtitle, campaigns, loading, to }: { title: string; sub
 export function Home() {
   const query = useCampaigns();
   const tallies = useTallies();
-  const listed = useMemo(() => (query.data?.campaigns ?? []).filter((campaign) => campaign.reviewed !== false && !campaign.duplicate && !campaign.closed), [query.data]);
+  const listed = useMemo(
+    () =>
+      (query.data?.campaigns ?? [])
+        .filter((campaign) => campaign.reviewed !== false && !campaign.duplicate && !campaign.closed)
+        .sort((a, b) => Number(Boolean(b.viewingKey)) - Number(Boolean(a.viewingKey)) || (b.createdAt ?? 0) - (a.createdAt ?? 0)),
+    [query.data],
+  );
   const { recent, total, count, settled } = useRecent(listed);
   const loading = query.isPending;
 
@@ -177,7 +183,7 @@ export function Home() {
 
       <Ticker recent={recent} />
 
-      {query.isError ? (
+      {query.isError && !query.data ? (
         <section className="section container">
           <div className="empty">
             <h3>Could not reach Dash Platform</h3>

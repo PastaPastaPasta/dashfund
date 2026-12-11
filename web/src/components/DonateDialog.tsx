@@ -4,7 +4,7 @@ import { tallyStore } from '@/data/tallies';
 import type { Campaign } from '@/data/types';
 import { utf8Length } from '@/lib/bytes';
 import { dashDecimal, formatDash, parseDash } from '@/lib/format';
-import { keyFingerprint, openView } from '@/lib/viewer';
+import { keyFingerprint, openView, useViewerReady } from '@/lib/viewer';
 import { CopyButton } from './CopyButton';
 import { Dialog } from './Dialog';
 import { Icon } from './Icon';
@@ -21,7 +21,8 @@ export function paymentLink(address: string, credits: bigint | null, message: st
   return `dash:${address}${query.length ? `?${query.join('&')}` : ''}`;
 }
 
-export function DonateDialog({ campaign, open, onClose }: { campaign: Campaign; open: boolean; onClose(): void }) {
+/** `checked` is false while `campaign` is a remembered copy: paying waits until it is read from the network again. */
+export function DonateDialog({ campaign, checked, open, onClose }: { campaign: Campaign; checked: boolean; open: boolean; onClose(): void }) {
   const [choice, setChoice] = useState('1');
   const [other, setOther] = useState('');
   const [message, setMessage] = useState('');
@@ -33,15 +34,16 @@ export function DonateDialog({ campaign, open, onClose }: { campaign: Campaign; 
   const messageBytes = utf8Length(message.trim());
   const messageTooLong = messageBytes > MESSAGE_BYTES;
   const link = paymentLink(campaign.address, credits, messageTooLong ? '' : message);
-  const ready = Boolean(credits && credits > 0n) && !messageTooLong;
+  const ready = checked && Boolean(credits && credits > 0n) && !messageTooLong;
 
+  const viewerReady = useViewerReady();
   const check = useMemo(() => {
-    if (!campaign.viewingKey || campaign.duplicate) return null;
+    if (!viewerReady || !campaign.viewingKey || campaign.duplicate) return null;
     const opened = openView(campaign.viewingKey, campaign.address);
     if ('error' in opened) return null;
     opened.view.free();
     return keyFingerprint(campaign.viewingKey);
-  }, [campaign]);
+  }, [campaign, viewerReady]);
 
   useEffect(() => {
     if (!open) return;
@@ -85,7 +87,9 @@ export function DonateDialog({ campaign, open, onClose }: { campaign: Campaign; 
           </div>
         </fieldset>
 
-        {check ? (
+        {!viewerReady && campaign.viewingKey && !campaign.duplicate ? (
+          <div className="notice"><Icon name="shield" /><div><span className="skeleton">Checking that the address belongs to this fundraiser’s viewing key, in your browser</span></div></div>
+        ) : check ? (
           <div className="notice notice-ok">
             <Icon name="shield" />
             <div><strong>Address checked in your browser.</strong> It belongs to this fundraiser’s public viewing key, fingerprint <span className="mono">{check}</span>.</div>
@@ -109,7 +113,7 @@ export function DonateDialog({ campaign, open, onClose }: { campaign: Campaign; 
         <div className="donate-actions">
           <a className="btn btn-lg" href={ready ? link : undefined} aria-disabled={!ready} onClick={(event) => { if (!ready) event.preventDefault(); }}>
             <Icon name="wallet" size={20} />
-            <span>{amountError || (choice === 'other' && !other.trim()) ? 'Enter an amount' : `Open in my wallet${credits && credits > 0n ? ` · ${formatDash(credits)} DASH` : ''}`}</span>
+            <span>{!checked ? 'Checking for changes' : amountError || (choice === 'other' && !other.trim()) ? 'Enter an amount' : `Open in my wallet${credits && credits > 0n ? ` · ${formatDash(credits)} DASH` : ''}`}</span>
           </a>
           <CopyButton value={campaign.address} className="btn btn-secondary btn-lg" copied="Address copied">Copy address</CopyButton>
         </div>

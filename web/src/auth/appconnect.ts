@@ -2,7 +2,7 @@ import * as secp256k1 from '@noble/secp256k1';
 import bs58 from 'bs58';
 import { APP_NAME, CONTRACT_ID, NETWORK } from '@/config';
 import { connect } from '@/data/platform';
-import { toBytes, toHex } from '@/lib/bytes';
+import { fromHex, toBytes, toHex } from '@/lib/bytes';
 import {
   appConnectCandidateKey,
   appConnectPollDelayMs,
@@ -49,11 +49,17 @@ function boundsOf(bounds: WasmKeyLike['contractBounds']): AppConnectKeyBounds | 
   return null;
 }
 
+/** The SDK hands a key's data over as hex. */
+function keyData(value: unknown): Uint8Array | null {
+  if (typeof value === 'string' && /^(?:[0-9a-fA-F]{2})+$/.test(value)) return fromHex(value);
+  return toBytes(value);
+}
+
 const numberOf = (value: bigint | number | null | undefined) => (value == null ? undefined : Number(value));
 
 export function identityKeys(keys: readonly WasmKeyLike[]): AppConnectIdentityKey[] {
   return keys.flatMap((key) => {
-    const data = toBytes(key.data);
+    const data = keyData(key.data);
     const bounds = boundsOf(key.contractBounds);
     if (!data || bounds === null) return [];
     const mapped: AppConnectIdentityKey = { id: key.keyId, type: key.keyTypeNumber, purpose: key.purposeNumber, securityLevel: key.securityLevelNumber, data };

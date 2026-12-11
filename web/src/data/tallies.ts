@@ -2,6 +2,8 @@ import { useSyncExternalStore } from 'react';
 import { CONTRACT_ID, NETWORK } from '@/config';
 import { toHex } from '@/lib/bytes';
 import { findDonationDates } from '@/lib/dates';
+import { openWith } from '@/lib/scan';
+import { openNotes } from '@/lib/scanpool';
 import { decodeCache, encodeCache, mergeDonations, type CachedTally } from '@/lib/tally';
 import { loadViewer, openView, type CampaignView } from '@/lib/viewer';
 import { source } from './index';
@@ -13,6 +15,8 @@ const REFRESH_MS = 30_000;
 interface Tracked {
   view: CampaignView;
   fingerprint: string;
+  key: Uint8Array;
+  address: string;
   /** Not yet read from the start of the pool up to the shared cursor. */
   fresh: boolean;
 }
@@ -28,7 +32,10 @@ class TallyStore {
   private tallies = new Map<string, Tally>();
   private tracked = new Map<string, Tracked>();
   private listeners = new Set<() => void>();
+  /** Start of the last chunk of the pool that was read: where a later visit resumes. */
   private cursor = 0n;
+  /** How many notes every fundraiser that is not `fresh` has been tried against. */
+  private seen = 0n;
   private cache = new Map<string, CachedTally>();
   private loaded = false;
   private running: Promise<void> | null = null;
@@ -63,6 +70,7 @@ class TallyStore {
     try {
       const cache = decodeCache(localStorage.getItem(CACHE_KEY));
       this.cursor = cache.next;
+      this.seen = cache.next;
       this.cache = cache.campaigns;
     } catch {
       // No storage: every visit scans from the start.
@@ -111,7 +119,7 @@ class TallyStore {
       }
       const cached = this.cache.get(campaign.id);
       const resumable = cached?.fingerprint === fingerprint;
-      this.tracked.set(campaign.id, { view: opened.view, fingerprint: fingerprint!, fresh: !resumable });
+      this.tracked.set(campaign.id, { view: opened.view, fingerprint: fingerprint!, key: campaign.viewingKey!, address: campaign.address, fresh: !resumable });
       this.set(campaign.id, { status: 'pending', donations: resumable ? cached.donations : [] });
       added = true;
     }
@@ -138,23 +146,24 @@ class TallyStore {
     return this.running;
   }
 
-  private async scan(views: Map<string, Tracked>, from: bigint, to: bigint | null): Promise<bigint> {
-    let position = from;
-    while (to === null || position < to) {
+  /** Tries notes `from` up to `until` (or the end of the pool) against `views`. Returns where it stopped. */
+  private async scan(views: Map<string, Tracked>, from: bigint, until: bigint | null): Promise<bigint> {
+    const wanted = [...views].map(([id, tracked]) => ({ id, fingerprint: tracked.fingerprint, key: tracked.key, address: tracked.address }));
+    const local = new Map([...views].map(([id, tracked]) => [id, tracked.view]));
+    let position = from - (from % BigInt(source.noteChunk));
+    while (until === null || position < until) {
       const notes = await source.notes(position);
-      const found = new Map<string, Donation[]>();
-      notes.forEach((note, offset) => {
-        for (const [id, tracked] of views) {
-          const donation = tracked.view.open(note.cmx, note.nullifier, note.encryptedNote);
-          if (!donation) continue;
-          const list = found.get(id) ?? [];
-          list.push({ position: position + BigInt(offset), credits: donation.credits, text: donation.text ?? null, commitment: toHex(note.cmx), at: null });
-          found.set(id, list);
-          donation.free();
+      const first = position < from ? Number(from - position) : 0;
+      const last = until !== null && position + BigInt(notes.length) > until ? Number(until - position) : notes.length;
+      const slice = notes.slice(first, last);
+      const start = position + BigInt(first);
+      const found = await openNotes(wanted, slice, () => openWith(local, slice, 0));
+      if (found.length > 0) {
+        const lists = new Map<string, Donation[]>();
+        for (const hit of found) {
+          lists.set(hit.id, [...(lists.get(hit.id) ?? []), { position: start + BigInt(hit.offset), credits: hit.credits, text: hit.text, commitment: hit.commitment, at: null }]);
         }
-      });
-      if (found.size > 0) {
-        for (const [id, list] of found) {
+        for (const [id, list] of lists) {
           const tally = this.get(id);
           this.set(id, { ...tally, donations: mergeDonations(tally.donations, list) });
         }
@@ -163,15 +172,16 @@ class TallyStore {
       position += BigInt(notes.length);
       if (notes.length < source.noteChunk) break;
     }
-    return position - (position % BigInt(source.noteChunk));
+    return position > from ? position : from;
   }
 
   private async pass(): Promise<void> {
     const scanning = new Map(this.tracked);
     try {
       const fresh = new Map([...scanning].filter(([, tracked]) => tracked.fresh));
-      if (fresh.size > 0 && this.cursor > 0n) await this.scan(fresh, 0n, this.cursor);
-      this.cursor = await this.scan(scanning, this.cursor, null);
+      if (fresh.size > 0 && this.seen > 0n) await this.scan(fresh, 0n, this.seen);
+      this.seen = await this.scan(scanning, this.seen, null);
+      this.cursor = this.seen - (this.seen % BigInt(source.noteChunk));
       for (const [id, tracked] of scanning) {
         tracked.fresh = false;
         this.set(id, { ...this.get(id), status: 'ready' });

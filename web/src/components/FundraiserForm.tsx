@@ -10,7 +10,7 @@ import { utf8Length } from '@/lib/bytes';
 import { describeError } from '@/lib/errors';
 import { dashDecimal, formatDashShort, parseDash } from '@/lib/format';
 import { compressCover } from '@/lib/image';
-import { isAddress, keyFingerprint, openView, readViewingKey } from '@/lib/viewer';
+import { isAddress, keyFingerprint, openView, readViewingKey, useViewerReady } from '@/lib/viewer';
 import { GeneratedCover } from './Cover';
 import { Icon } from './Icon';
 import { useToast } from './Toast';
@@ -176,12 +176,14 @@ export function FundraiserForm({ existing }: { existing?: Campaign }) {
     if (picture) URL.revokeObjectURL(picture.url);
   }, [picture]);
 
-  const receiving = useMemo(() => checkReceiving(form), [form]);
+  const viewerReady = useViewerReady();
+  const receiving = useMemo<Receiving>(() => (viewerReady ? checkReceiving(form) : { addressError: '', keyError: '', key: null, fingerprint: '' }), [form, viewerReady]);
   const goal = form.goal.trim() ? parseDash(form.goal) : null;
   const storyBytes = utf8Length(form.story);
   const spending = form.spending
     .map((line) => ({ label: line.label.trim(), credits: parseDash(line.amount) }))
     .filter((line): line is { label: string; credits: bigint } => Boolean(line.label) && line.credits !== null && line.credits > 0n);
+  const planned = spending.reduce((sum, line) => sum + line.credits, 0n);
   const linkError = (() => {
     if (!form.link.trim()) return '';
     try {
@@ -287,7 +289,7 @@ export function FundraiserForm({ existing }: { existing?: Campaign }) {
       <ol className="wizard-steps" aria-label="Steps">
         {STEPS.map((name, index) => (
           <li key={name} data-state={index === step ? 'current' : index < step ? 'done' : 'todo'}>
-            <button type="button" onClick={() => go(index)} aria-current={index === step ? 'step' : undefined} disabled={Boolean(publishing)}>
+            <button type="button" onClick={() => go(index)} aria-label={`Step ${index + 1}: ${name}`} aria-current={index === step ? 'step' : undefined} disabled={Boolean(publishing)}>
               <span className="wizard-dot num">{index < step ? <Icon name="check" size={14} /> : index + 1}</span>
               <span>{name}</span>
             </button>
@@ -380,10 +382,15 @@ export function FundraiserForm({ existing }: { existing?: Campaign }) {
                   </div>
                 ))}
               </div>
-              <div>
+              <div className="spending-edit-foot">
                 <button type="button" className="btn btn-ghost btn-sm" disabled={form.spending.length >= MAX_SPENDING} onClick={() => update('spending', [...form.spending, { label: '', amount: '' }])}>
                   <Icon name="plus" size={16} />Add an item
                 </button>
+                {planned > 0n ? (
+                  <span className="muted spending-edit-total" data-tone={goal && goal > 0n && planned !== goal ? 'caution' : undefined}>
+                    <span className="num">{formatDashShort(planned)} DASH</span> planned{goal && goal > 0n ? (planned === goal ? ', the same as your goal' : `, your goal is ${formatDashShort(goal)} DASH`) : ''}
+                  </span>
+                ) : null}
               </div>
             </div>
             <Field label="Link" optional error={linkError} hint="A project page, a repository, or anywhere people can learn more.">

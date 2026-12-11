@@ -902,6 +902,43 @@
   margin-left: auto;
 }
 
+.filter-search {
+  position: relative;
+  flex: 1 1 260px;
+  min-width: 0;
+  max-width: 380px;
+}
+
+.filter-search svg {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.filter-search .input {
+  min-height: 46px;
+  padding-left: 42px;
+}
+
+.spending-edit-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.spending-edit-total {
+  font-size: 14px;
+}
+
+.spending-edit-total[data-tone='caution'] {
+  color: var(--caution);
+}
+
 /* Wizard */
 .wizard-steps {
   display: grid;
@@ -1350,6 +1387,11 @@
 
   .filters .check {
     margin-left: 0;
+  }
+
+  .filter-search {
+    flex-basis: 100%;
+    max-width: none;
   }
 
   .filter-select,

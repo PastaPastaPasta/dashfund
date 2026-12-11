@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CampaignCard, CampaignCardSkeleton } from '@/components/CampaignCard';
+import { Icon } from '@/components/Icon';
 import { useCampaigns } from '@/data/hooks';
 import { useTallies } from '@/data/tallies';
 import { CATEGORIES, CATEGORY_LABEL, type Category } from '@/data/types';
@@ -25,6 +26,7 @@ export function Explore() {
   const category = (CATEGORIES as readonly string[]).includes(params.get('category') ?? '') ? (params.get('category') as Category) : '';
   const sort = params.get('sort') ?? 'new';
   const verifiedOnly = params.get('verified') === '1';
+  const search = params.get('q') ?? '';
 
   const set = (name: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -35,9 +37,14 @@ export function Explore() {
 
   const listed = useMemo(() => {
     const all = (query.data?.campaigns ?? []).filter((campaign) => campaign.reviewed !== false && !campaign.duplicate && !campaign.closed);
-    const filtered = all.filter(
-      (campaign) => (!kind || campaign.kind === kind) && (!category || campaign.category === category) && (!verifiedOnly || tallies.get(campaign.id)?.status !== 'unverified'),
-    );
+    const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+    const filtered = all.filter((campaign) => {
+      if (kind && campaign.kind !== kind) return false;
+      if (category && campaign.category !== category) return false;
+      if (verifiedOnly && tallies.get(campaign.id)?.status === 'unverified') return false;
+      const text = `${campaign.title} ${campaign.summary} ${campaign.story} ${campaign.location ?? ''} ${CATEGORY_LABEL[campaign.category]}`.toLowerCase();
+      return words.every((word) => text.includes(word));
+    });
     const total = (id: string) => raised(tallies.get(id)?.donations ?? []);
     const count = (id: string) => tallies.get(id)?.donations.length ?? 0;
     return [...filtered].sort((a, b) => {
@@ -45,7 +52,7 @@ export function Explore() {
       if (sort === 'donations') return count(b.id) - count(a.id);
       return (b.createdAt ?? 0) - (a.createdAt ?? 0);
     });
-  }, [query.data, kind, category, sort, verifiedOnly, tallies]);
+  }, [query.data, kind, category, sort, verifiedOnly, search, tallies]);
 
   const used = useMemo(() => new Set((query.data?.campaigns ?? []).map((campaign) => campaign.category)), [query.data]);
 
@@ -57,6 +64,11 @@ export function Explore() {
       </header>
 
       <div className="filters">
+        <label className="filter-search">
+          <span className="sr-only">Search fundraisers</span>
+          <Icon name="search" size={18} />
+          <input className="input" type="search" placeholder="Search by name, place or cause" value={search} onChange={(event) => set('q', event.target.value)} />
+        </label>
         <div className="segmented" role="group" aria-label="Kind">
           {KINDS.map((option) => (
             <button key={option.value} type="button" aria-pressed={kind === option.value} onClick={() => set('kind', option.value)}>{option.label}</button>
@@ -85,7 +97,7 @@ export function Explore() {
         </label>
       </div>
 
-      {query.isError ? (
+      {query.isError && !query.data ? (
         <div className="empty">
           <h3>Could not reach Dash Platform</h3>
           <p>Fundraisers are read straight from the network, and it did not answer.</p>

@@ -17,7 +17,7 @@ import { CATEGORY_LABEL, REPORT_REASONS, REPORT_REASON_LABEL, type Campaign, typ
 import { describeError } from '@/lib/errors';
 import { daysRunning, formatDash, formatDashShort, formatDate, middle, percentOf, plural, timeAgo } from '@/lib/format';
 import { raised } from '@/lib/tally';
-import { keyFingerprint, viewingKeyText } from '@/lib/viewer';
+import { keyFingerprint, useViewerReady, viewingKeyText } from '@/lib/viewer';
 
 function useDismiss(open: boolean, close: () => void) {
   const ref = useRef<HTMLDivElement>(null);
@@ -144,6 +144,7 @@ function Words({ tally }: { tally: Tally }) {
 
 function VerifiedBox({ campaign }: { campaign: Campaign }) {
   const [open, setOpen] = useState(false);
+  const viewerReady = useViewerReady();
   if (!campaign.viewingKey || campaign.duplicate) {
     return (
       <div className="vbox" data-tone="plain">
@@ -157,7 +158,7 @@ function VerifiedBox({ campaign }: { campaign: Campaign }) {
       </div>
     );
   }
-  const keyText = viewingKeyText(campaign.viewingKey);
+  const keyText = viewerReady ? viewingKeyText(campaign.viewingKey) : '';
   return (
     <div className="vbox" data-open={open}>
       <button type="button" className="vbox-head" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
@@ -325,7 +326,7 @@ function FundraiserSkeleton() {
 
 export function Fundraiser() {
   const { id } = useParams();
-  const { campaign, state, retry } = useCampaign(id);
+  const { campaign, state, checked, retry } = useCampaign(id);
   const tally = useTally(id ?? '');
   const organizer = useOrganizer(campaign?.ownerId);
   const { session } = useAuth();
@@ -353,7 +354,7 @@ export function Fundraiser() {
     return (
       <div className="container page">
         <div className="empty">
-          <h3>{state === 'failed' ? 'Could not reach Dash Platform' : 'Fundraiser not found'}</h3>
+          <h1>{state === 'failed' ? 'Could not reach Dash Platform' : 'Fundraiser not found'}</h1>
           <p>{state === 'failed' ? 'Fundraisers are read straight from the network, and it did not answer.' : 'It may have been removed by its organizer, or the link may be wrong.'}</p>
           {state === 'failed' ? <button type="button" className="btn" onClick={retry}>Try again</button> : <Link className="btn" to="/explore">Explore fundraisers</Link>}
         </div>
@@ -403,7 +404,7 @@ export function Fundraiser() {
         <div className="forganizer">
           <span className="avatar avatar-lg" aria-hidden="true">{(organizer?.name ?? campaign.title).slice(0, 1).toUpperCase()}</span>
           <div>
-            <p><strong>{name ?? 'An organizer without a username'}</strong> is organizing this fundraiser</p>
+            <p><strong>{name ?? (organizer ? 'An organizer without a username' : <span className="skeleton">@organizer-name</span>)}</strong> is organizing this fundraiser</p>
             <p className="muted forganizer-meta">
               {campaign.location ? <span><Icon name="pin" size={15} />{campaign.location}</span> : null}
               <span>{campaign.kind === 'project' ? 'Project' : 'Cause'}</span>
@@ -444,7 +445,7 @@ export function Fundraiser() {
         <button type="button" className="btn" disabled={campaign.closed || campaign.duplicate} onClick={() => setDonating(true)}>Donate privately</button>
       </div>
 
-      <DonateDialog campaign={campaign} open={donating} onClose={() => setDonating(false)} />
+      <DonateDialog campaign={campaign} checked={checked} open={donating} onClose={() => setDonating(false)} />
       <ReportDialog campaign={campaign} open={reporting} onClose={() => setReporting(false)} />
     </div>
   );

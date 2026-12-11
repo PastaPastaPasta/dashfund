@@ -266,7 +266,7 @@ export const SAMPLES: Sample[] = [
       ],
       [
         5,
-        "Audits are the unglamorous part. Thank you.",
+        "Audits matter. Thank you.",
         21
       ],
       [
@@ -276,7 +276,7 @@ export const SAMPLES: Sample[] = [
       ],
       [
         40,
-        "From a wallet that depends on this",
+        "From a wallet that relies on it",
         90
       ],
       [

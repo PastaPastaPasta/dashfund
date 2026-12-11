@@ -4,7 +4,7 @@ export function NotFound() {
   return (
     <div className="container page">
       <div className="empty">
-        <h3>That page does not exist</h3>
+        <h1>That page does not exist</h1>
         <p>The link may be old, or mistyped.</p>
         <Link className="btn" to="/">Go to the home page</Link>
       </div>

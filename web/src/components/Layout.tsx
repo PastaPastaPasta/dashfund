@@ -4,6 +4,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { APP_NAME, SOURCE_URL, TESTNET } from '@/config';
 import { useOrganizer } from '@/data/hooks';
 import { middle } from '@/lib/format';
+import { ErrorBoundary } from './ErrorBoundary';
 import { Icon } from './Icon';
 import { SignInDialog } from './SignInDialog';
 
@@ -130,7 +131,9 @@ export function Layout() {
         ) : null}
       </header>
       <main id="main">
-        <Outlet />
+        <ErrorBoundary resetKey={location.pathname}>
+          <Outlet />
+        </ErrorBoundary>
       </main>
       <footer className="footer">
         <div className="container footer-grid">

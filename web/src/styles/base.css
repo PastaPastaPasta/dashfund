@@ -20,6 +20,10 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+#main {
+  overflow-x: clip;
+}
+
 h1,
 h2,
 h3,
@@ -538,6 +542,7 @@ button {
   color: var(--muted);
 }
 
+.empty h1,
 .empty h3 {
   color: var(--ink);
   font-size: 22px;

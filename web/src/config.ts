@@ -9,7 +9,7 @@ export const TESTNET = NETWORK !== 'mainnet';
 export const FIXTURE = env.VITE_FIXTURE === '1';
 
 const TESTNET_DEFAULTS = {
-  contractId: 'ofVrdxtg91EFW6hCDV8kTQXbhR2g97DiN7yiwPhQyKw',
+  contractId: '5xZgKsjeqK1f8cRgwZa5bF3hC1TakDC8CFff72JidVnE',
   curatorId: 'Ba2uqvWRtm74TWnYQJAEj472xtZ4JwMBEjJwWnBsMKm7',
 };
 

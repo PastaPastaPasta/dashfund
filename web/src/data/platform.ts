@@ -6,6 +6,7 @@ import { settleSharedAddresses } from '@/lib/tally';
 import { decodeAddress, encodeAddress, loadViewer } from '@/lib/viewer';
 import { NotConfiguredError, type CampaignList, type DataSource, type PoolNote, type Signer } from './source';
 import { decodeSpending, encodeSpending } from './spending';
+import { Written, withWritten, withWrittenApprovals, type ApprovalWrite } from './written';
 import {
   CATEGORIES,
   REPORT_REASONS,
@@ -111,6 +112,9 @@ interface Approval {
   createdAt: number | null;
 }
 
+const writtenCampaigns = new Written<Campaign>();
+const writtenApprovals = new Written<ApprovalWrite<Approval>>();
+
 async function queryAll(sdk: Sdk, query: Record<string, unknown>, max: number): Promise<PlatformDocument[]> {
   const documents: PlatformDocument[] = [];
   let startAfter: unknown;
@@ -146,7 +150,7 @@ async function approvalsOf(sdk: Sdk, curatorId: string): Promise<Map<string, App
       createdAt: millis(document.createdAt),
     });
   }
-  return approvals;
+  return withWrittenApprovals(approvals, writtenApprovals, curatorId);
 }
 
 function applyApproval(campaign: Campaign, approval: Approval | undefined): Campaign {
@@ -170,12 +174,15 @@ function applyApproval(campaign: Campaign, approval: Approval | undefined): Camp
 
 async function fetchCampaign(sdk: Sdk, id: string | Uint8Array): Promise<Campaign | null> {
   const document = await sdk.documents.get(contractId(), 'campaign', id as never);
-  return document ? decodeCampaign(document) : null;
+  const read = document ? decodeCampaign(document) : null;
+  const wanted = typeof id === 'string' ? id : bs58.encode(id);
+  return withWritten(read ? [read] : [], writtenCampaigns, (campaign) => campaign.id === wanted)[0] ?? null;
 }
 
 async function newest(sdk: Sdk, max: number): Promise<Campaign[]> {
   const documents = await queryAll(sdk, { dataContractId: contractId(), documentTypeName: 'campaign', orderBy: [['$createdAt', 'desc']] }, max);
-  return documents.map(decodeCampaign).filter((campaign): campaign is Campaign => campaign !== null);
+  const read = documents.map(decodeCampaign).filter((campaign): campaign is Campaign => campaign !== null);
+  return withWritten(read, writtenCampaigns, () => true);
 }
 
 async function signing(signer: Signer) {
@@ -258,7 +265,8 @@ export const platformSource: DataSource = {
       queryAll(sdk, { dataContractId: contractId(), documentTypeName: 'campaign', where: [['$ownerId', '==', ownerId]], orderBy: [['$createdAt', 'desc']] }, PAGE),
       CURATOR_ID ? approvalsOf(sdk, CURATOR_ID) : null,
     ]);
-    const campaigns = documents.map(decodeCampaign).filter((campaign): campaign is Campaign => campaign !== null);
+    const read = documents.map(decodeCampaign).filter((campaign): campaign is Campaign => campaign !== null);
+    const campaigns = withWritten(read, writtenCampaigns, (campaign) => campaign.ownerId === ownerId);
     return approvals ? campaigns.map((campaign) => applyApproval(campaign, approvals.get(campaign.idHex))) : campaigns;
   },
 
@@ -292,7 +300,7 @@ export const platformSource: DataSource = {
 
   async organizer(identityId): Promise<Organizer> {
     const { sdk } = await connect();
-    const name = await sdk.dpns.username(identityId).catch(() => undefined);
+    const name = await sdk.dpns.username(identityId);
     return { identityId, name: name ? name.replace(/\.dash$/, '') : null };
   },
 
@@ -331,6 +339,8 @@ export const platformSource: DataSource = {
     const { sdk, module, identityKey, identitySigner } = await signing(signer);
     const document = documentOf(module, 'campaign', signer.identityId, draftProperties(draft));
     const created = await sdk.documents.create({ document, identityKey, signer: identitySigner });
+    const campaign = decodeCampaign(created);
+    if (campaign) writtenCampaigns.set(campaign.id, { ...campaign, createdAt: campaign.createdAt ?? Date.now() });
     return created.id.toBase58();
   },
 
@@ -338,6 +348,8 @@ export const platformSource: DataSource = {
     const { sdk, module, identityKey, identitySigner } = await signing(signer);
     const document = documentOf(module, 'campaign', signer.identityId, draftProperties(draft), campaign);
     await sdk.documents.replace({ document, identityKey, signer: identitySigner });
+    const written = decodeCampaign(document);
+    if (written) writtenCampaigns.set(written.id, { ...written, createdAt: campaign.createdAt, updatedAt: Date.now() });
   },
 
   async uploadCover(signer, bytes, onProgress) {
@@ -372,7 +384,10 @@ export const platformSource: DataSource = {
       identityChecked: checks.identityChecked,
       evidenceChecked: checks.evidenceChecked,
     });
-    await sdk.documents.create({ document, identityKey, signer: identitySigner });
+    const created = await sdk.documents.create({ document, identityKey, signer: identitySigner });
+    writtenApprovals.set(`${signer.identityId}:${campaign.idHex}`, {
+      approval: { documentId: created.id.toBase58(), addressHex: campaign.addressHex, revision: campaign.revision, ...checks, createdAt: Date.now() },
+    });
   },
 
   async revokeApproval(signer, campaign) {
@@ -384,6 +399,7 @@ export const platformSource: DataSource = {
       identityKey,
       signer: identitySigner,
     });
+    writtenApprovals.set(`${signer.identityId}:${campaign.idHex}`, { removed: existing.documentId });
   },
 
   async report(signer, campaignId, reason, details) {

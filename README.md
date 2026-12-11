@@ -49,18 +49,41 @@ cd web && pnpm install && pnpm dev
 ```
 
 The site reads testnet by default. `VITE_NETWORK`, `VITE_CONTRACT_ID` and `VITE_CURATOR_ID`
-select another network, contract and curator.
+select another network, contract and reviewer. `VITE_FIXTURE=1` runs it on sample data with
+no network, which is what the browser tests and the screenshots use.
+
+## Checks
+
+```sh
+cd web
+pnpm typecheck
+pnpm test          # unit tests
+pnpm e2e           # browser tests against the sample-data build, desktop and phone
+```
+
+## How the page stays fast without a server
+
+- Donations are counted on worker threads, one pass of the pool for every fundraiser on
+  screen, and a later visit resumes where the last one stopped.
+- The last list of fundraisers and their pictures are remembered in the browser, so a return
+  visit shows them at once. Paying waits until the fundraiser has been read again.
+- What the browser just wrote is kept for two minutes, so a node that is one block behind
+  cannot undo an edit or an approval on screen.
 
 ## Scripts (`web/scripts`)
 
 | Script | Does |
 |---|---|
 | `provision-identity.mjs <role>` | Creates an identity from a funded Core address |
+| `register-name.mjs <role> <name>` | Registers a username for an identity |
 | `register-contract.mjs <role>` | Registers the contract |
-| `create-campaign.mjs <role> <file>` | Creates a campaign document |
-| `donate-from-core.mjs <name> <address>` | Sends a test donation from Core funds |
-| `show.mjs` | Lists campaigns and the donations their keys open |
+| `testnet-create.mjs <url> <role> <sample>` | Publishes a sample fundraiser through the site, as an organizer would |
+| `testnet-approve.mjs <url> <role>` | Approves the waiting fundraisers through the review queue |
+| `seed-donations.mjs` | Sends the sample donations, each from its own Core asset lock |
+| `donate-from-core.mjs <name> <address>` | Sends one test donation from Core funds |
+| `delete-document.mjs` | Deletes a document its owner no longer wants |
+| `show.mjs [--donations]` | Lists fundraisers and what their keys open, read from the chain |
 | `scan-bench.mjs` | Times a full scan of the pool |
-| `shots.mjs` | Screenshots of the built site |
+| `shots.mjs <url> <dir>` | Screenshots of the sample-data build |
 
 Keys the scripts create are kept under `~/.local/share/dashfund`, never in the repository.

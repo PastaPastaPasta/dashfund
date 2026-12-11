@@ -126,7 +126,7 @@ export function Review() {
     return (
       <div className="container page">
         <div className="empty">
-          <h3>{session ? 'This page is for reviewers' : 'Sign in as a reviewer'}</h3>
+          <h1>{session ? 'This page is for reviewers' : 'Sign in as a reviewer'}</h1>
           <p>{session ? 'The identity you signed in with does not review fundraisers here.' : 'The review queue opens for the identity that reviews fundraisers on this site.'}</p>
           {session ? <Link className="btn" to="/">Back to the home page</Link> : <button type="button" className="btn" onClick={() => askToSignIn('Sign in with the reviewer identity.')}>Sign in</button>}
         </div>

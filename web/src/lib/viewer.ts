@@ -7,15 +7,33 @@ import init, {
   parseViewingKey,
 } from '@/wasm/dashfund_view.js';
 import { sha256 } from '@noble/hashes/sha2.js';
+import { useSyncExternalStore } from 'react';
 import { TESTNET } from '@/config';
 import { toHex } from './bytes';
 
 let ready: Promise<void> | null = null;
+let loaded = false;
+const listeners = new Set<() => void>();
 
 /** Loads the decryption module once. Everything else in this file needs it loaded. */
 export function loadViewer(): Promise<void> {
-  ready ??= init().then(() => undefined);
+  ready ??= init().then(() => {
+    loaded = true;
+    for (const listener of listeners) listener();
+  });
   return ready;
+}
+
+/** True once the decryption module is loaded; starts loading it when it is not. */
+export function useViewerReady(): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      void loadViewer();
+      return () => listeners.delete(listener);
+    },
+    () => loaded,
+  );
 }
 
 export { CampaignView };
