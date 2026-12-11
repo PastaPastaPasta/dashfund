@@ -1,0 +1,60 @@
+import init, {
+  CampaignView,
+  addressFromBytes,
+  addressToBytes,
+  formatViewingKey,
+  isShieldedAddress,
+  parseViewingKey,
+} from '@/wasm/dashfund_view.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { TESTNET } from '@/config';
+import { toHex } from './bytes';
+
+let ready: Promise<void> | null = null;
+
+/** Loads the decryption module once. Everything else in this file needs it loaded. */
+export function loadViewer(): Promise<void> {
+  ready ??= init().then(() => undefined);
+  return ready;
+}
+
+export { CampaignView };
+
+export function encodeAddress(raw: Uint8Array): string {
+  return addressFromBytes(raw, TESTNET);
+}
+
+export function decodeAddress(text: string): Uint8Array {
+  return addressToBytes(text);
+}
+
+export function isAddress(text: string): boolean {
+  return isShieldedAddress(text, TESTNET);
+}
+
+/** The incoming viewing key a pasted key stands for, or the reason it is not one. */
+export function readViewingKey(text: string): { key: Uint8Array } | { error: string } {
+  try {
+    return { key: parseViewingKey(text, TESTNET) };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : 'not a valid viewing key' };
+  }
+}
+
+export function viewingKeyText(key: Uint8Array): string {
+  return formatViewingKey(key, TESTNET);
+}
+
+/** Opens a view of `address` under `key`, or says why the pair cannot be used. */
+export function openView(key: Uint8Array, address: string): { view: CampaignView } | { error: string } {
+  try {
+    return { view: new CampaignView(key, address) };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : 'the address and the viewing key do not match' };
+  }
+}
+
+/** Four groups of four hex digits that identify a viewing key to a person comparing two pages. */
+export function keyFingerprint(key: Uint8Array): string {
+  return (toHex(sha256(key).slice(0, 8)).toUpperCase().match(/.{4}/g) ?? []).join(' ');
+}

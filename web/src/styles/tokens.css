@@ -1,0 +1,132 @@
+@import '@fontsource-variable/bricolage-grotesque/opsz.css';
+@import '@fontsource-variable/figtree/index.css';
+
+:root {
+  --canvas: #f5f7fb;
+  --surface: #ffffff;
+  --raised: #ffffff;
+  --sunken: #edf1f7;
+  --ink: #0a1524;
+  --ink-2: #344256;
+  --muted: #5d6c82;
+  --line: #dde4ee;
+  --line-strong: #c3cfdf;
+  --brand: #0b63ce;
+  --brand-hover: #0a55b3;
+  --brand-ink: #ffffff;
+  --brand-soft: #e5effc;
+  --brand-text: #0b5cc0;
+  --dash: #008de4;
+  --verified: #0b7150;
+  --verified-soft: #dff4ea;
+  --caution: #7d5200;
+  --caution-soft: #fbf0d4;
+  --danger: #b3261e;
+  --danger-soft: #fdebe9;
+  --redact: #0a1524;
+  --night: #071222;
+  --night-2: #0f1e36;
+  --night-ink: #eaf1fb;
+  --night-muted: #a4b5cd;
+  --night-line: #20314d;
+  --scrim: rgba(5, 11, 22, 0.55);
+  --shadow-1: 0 1px 2px rgba(10, 21, 36, 0.05), 0 2px 8px rgba(10, 21, 36, 0.05);
+  --shadow-2: 0 2px 6px rgba(10, 21, 36, 0.06), 0 16px 40px rgba(10, 21, 36, 0.1);
+  --shadow-3: 0 8px 24px rgba(10, 21, 36, 0.12), 0 32px 80px rgba(10, 21, 36, 0.18);
+  --focus: 0 0 0 3px rgba(11, 99, 206, 0.35);
+
+  --display: 'Bricolage Grotesque Variable', 'Figtree Variable', system-ui, sans-serif;
+  --body: 'Figtree Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+
+  --r-1: 8px;
+  --r-2: 12px;
+  --r-3: 16px;
+  --r-4: 22px;
+  --r-pill: 999px;
+
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 24px;
+  --s-6: 32px;
+  --s-7: 48px;
+  --s-8: 72px;
+  --s-9: 104px;
+
+  --gutter: clamp(16px, 4vw, 40px);
+  --page: 1180px;
+  --header: 68px;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --canvas: #09111e;
+    --surface: #101b2d;
+    --raised: #16243a;
+    --sunken: #0b1525;
+    --ink: #eaf0f9;
+    --ink-2: #c5d0e2;
+    --muted: #93a4bd;
+    --line: #213149;
+    --line-strong: #31455f;
+    --brand: #4aa2ff;
+    --brand-hover: #6db4ff;
+    --brand-ink: #04101f;
+    --brand-soft: #12284a;
+    --brand-text: #74b7ff;
+    --dash: #2fa8f5;
+    --verified: #56d3a3;
+    --verified-soft: #10352c;
+    --caution: #f0c169;
+    --caution-soft: #382d12;
+    --danger: #ff8a80;
+    --danger-soft: #3d1614;
+    --redact: #c9d5e8;
+    --night: #050c18;
+    --night-2: #0e1a2f;
+    --night-line: #1c2c46;
+    --scrim: rgba(2, 6, 14, 0.7);
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-2: 0 2px 6px rgba(0, 0, 0, 0.35), 0 16px 40px rgba(0, 0, 0, 0.45);
+    --shadow-3: 0 8px 24px rgba(0, 0, 0, 0.5), 0 32px 80px rgba(0, 0, 0, 0.6);
+    --focus: 0 0 0 3px rgba(74, 162, 255, 0.45);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --canvas: #09111e;
+  --surface: #101b2d;
+  --raised: #16243a;
+  --sunken: #0b1525;
+  --ink: #eaf0f9;
+  --ink-2: #c5d0e2;
+  --muted: #93a4bd;
+  --line: #213149;
+  --line-strong: #31455f;
+  --brand: #4aa2ff;
+  --brand-hover: #6db4ff;
+  --brand-ink: #04101f;
+  --brand-soft: #12284a;
+  --brand-text: #74b7ff;
+  --dash: #2fa8f5;
+  --verified: #56d3a3;
+  --verified-soft: #10352c;
+  --caution: #f0c169;
+  --caution-soft: #382d12;
+  --danger: #ff8a80;
+  --danger-soft: #3d1614;
+  --redact: #c9d5e8;
+  --night: #050c18;
+  --night-2: #0e1a2f;
+  --night-line: #1c2c46;
+  --scrim: rgba(2, 6, 14, 0.7);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 2px 6px rgba(0, 0, 0, 0.35), 0 16px 40px rgba(0, 0, 0, 0.45);
+  --shadow-3: 0 8px 24px rgba(0, 0, 0, 0.5), 0 32px 80px rgba(0, 0, 0, 0.6);
+  --focus: 0 0 0 3px rgba(74, 162, 255, 0.45);
+  color-scheme: dark;
+}

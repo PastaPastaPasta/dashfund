@@ -14,6 +14,9 @@ pub enum Memo {
 }
 
 impl Memo {
+    /// Decodes the 36 bytes as Platform lays them out: a little-endian kind, then 32 bytes.
+    /// Wallets that predate that layout write plain text across all 36 bytes; such a memo
+    /// has no valid kind and reads as text.
     pub fn from_bytes(bytes: &[u8; MEMO_SIZE]) -> Self {
         let kind = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
         let mut payload = [0u8; MEMO_PAYLOAD_SIZE];
@@ -21,17 +24,15 @@ impl Memo {
         let all_zero = payload.iter().all(|&byte| byte == 0);
         match kind {
             KIND_EMPTY if all_zero => Memo::Empty,
-            KIND_TEXT => {
-                let end = payload.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
-                match std::str::from_utf8(&payload[..end]) {
-                    Ok(text) if !text.is_empty() && !text.contains('\0') => {
-                        Memo::Text(text.to_string())
-                    }
-                    _ => Memo::Other { kind, payload },
-                }
-            }
+            KIND_TEXT => match printable_text(&payload) {
+                Some(text) => Memo::Text(text),
+                None => Memo::Other { kind, payload },
+            },
             KIND_PAYMENT_REF if !all_zero => Memo::Reference(payload),
-            _ => Memo::Other { kind, payload },
+            _ => match printable_text(bytes) {
+                Some(text) => Memo::Text(text),
+                None => Memo::Other { kind, payload },
+            },
         }
     }
 
@@ -53,4 +54,11 @@ impl Memo {
         out[4..].copy_from_slice(&payload);
         out
     }
+}
+
+/// The text zero-padded `bytes` hold, when they are UTF-8 without control characters.
+fn printable_text(bytes: &[u8]) -> Option<String> {
+    let end = bytes.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
+    let text = std::str::from_utf8(&bytes[..end]).ok()?.trim();
+    (!text.is_empty() && !text.chars().any(char::is_control)).then(|| text.to_string())
 }

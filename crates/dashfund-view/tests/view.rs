@@ -2,6 +2,7 @@ use dashfund_view::address::{encode_address, Network, ShieldedAddress};
 use dashfund_view::memo::{Memo, MEMO_SIZE};
 use dashfund_view::message::{entry_commitment, max_payload_size, MessageBox};
 use dashfund_view::view::CampaignView;
+use dashfund_view::viewkey::{encode_viewing_key, parse_viewing_key};
 use dashfund_view::Error;
 use orchard::keys::{FullViewingKey, Scope, SpendingKey};
 use orchard::memo::DashMemo;
@@ -187,6 +188,50 @@ fn memos_round_trip() {
     invalid_text[0] = 1;
     invalid_text[4] = 0xff;
     assert!(matches!(Memo::from_bytes(&invalid_text), Memo::Other { kind: 1, .. }));
+}
+
+#[test]
+fn a_memo_written_as_plain_text_across_all_36_bytes_reads_as_text() {
+    let mut raw = [0u8; MEMO_SIZE];
+    raw[..10].copy_from_slice(b"Good luck!");
+    assert_eq!(Memo::from_bytes(&raw), Memo::Text("Good luck!".into()));
+
+    let full = [b'x'; MEMO_SIZE];
+    assert_eq!(Memo::from_bytes(&full), Memo::Text("x".repeat(36)));
+
+    let mut control = [0u8; MEMO_SIZE];
+    control[..6].copy_from_slice(b"hi\x07yo!");
+    assert!(matches!(Memo::from_bytes(&control), Memo::Other { .. }));
+
+    let mut binary = [0u8; MEMO_SIZE];
+    binary[..4].copy_from_slice(&[0xde, 0xad, 0xbe, 0xef]);
+    assert!(matches!(Memo::from_bytes(&binary), Memo::Other { .. }));
+}
+
+#[test]
+fn viewing_keys_round_trip_as_text_and_reject_what_is_not_one() {
+    let (fvk, _) = campaign(7, 5);
+    let ivk = fvk.to_ivk(Scope::External);
+    let text = encode_viewing_key(Network::Testnet, &ivk);
+    assert!(text.starts_with("tdashivk1"));
+    let (parsed, network) = parse_viewing_key(&format!("  {text}\n")).unwrap();
+    assert_eq!(parsed.to_bytes(), ivk.to_bytes());
+    assert_eq!(network, Some(Network::Testnet));
+    assert!(encode_viewing_key(Network::Mainnet, &ivk).starts_with("dashivk1"));
+
+    let hex: String = ivk.to_bytes().iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(parse_viewing_key(&hex).unwrap().0.to_bytes(), ivk.to_bytes());
+    let full: String = fvk.to_bytes().iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(parse_viewing_key(&full).unwrap().0.to_bytes(), ivk.to_bytes());
+
+    let mut broken = text.clone();
+    broken.pop();
+    broken.push(if text.ends_with('q') { 'p' } else { 'q' });
+    assert_eq!(parse_viewing_key(&broken).err(), Some(Error::InvalidViewingKey));
+    assert_eq!(parse_viewing_key("not a key").err(), Some(Error::InvalidViewingKey));
+    assert_eq!(parse_viewing_key(&hex[..126]).err(), Some(Error::InvalidViewingKey));
+    let (_, address) = campaign(7, 5);
+    assert_eq!(parse_viewing_key(&address.encode()).err(), Some(Error::InvalidViewingKey));
 }
 
 #[test]

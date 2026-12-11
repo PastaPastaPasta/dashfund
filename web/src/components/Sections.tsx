@@ -1,0 +1,82 @@
+import { useState, type ReactNode } from 'react';
+import { APP_NAME } from '@/config';
+import { Icon, type IconName } from './Icon';
+
+const JOURNEY: { icon: IconName; title: string; text: string }[] = [
+  { icon: 'wallet', title: 'The donor sends DASH', text: 'From the shielded balance of any wallet. The sender, the amount and the message are encrypted before they leave.' },
+  { icon: 'lock', title: 'It crosses the shielded pool', text: 'On the chain it is one sealed note among thousands. Outsiders see that a payment happened and nothing about it.' },
+  { icon: 'envelope', title: 'It lands in the organizer’s wallet', text: `Directly. ${APP_NAME} never holds the money and takes no fee.` },
+  { icon: 'eye', title: 'The page counts it', text: 'The fundraiser’s viewing key opens the amount and the message, in your browser. Nothing can open who sent it.' },
+];
+
+/** The four stops a donation makes. The numbering is the order it happens in. */
+export function Journey() {
+  return (
+    <ol className="journey">
+      {JOURNEY.map((step, index) => (
+        <li key={step.title}>
+          <span className="journey-icon"><Icon name={step.icon} size={22} /></span>
+          <span className="journey-step num">Step {index + 1}</span>
+          <h3>{step.title}</h3>
+          <p>{step.text}</p>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function KeyExplainer() {
+  return (
+    <div className="keyfacts">
+      <div className="keyfacts-col">
+        <h3><Icon name="eye" size={20} />Shown on the page</h3>
+        <ul>
+          <li>Each donation’s amount</li>
+          <li>When it arrived</li>
+          <li>The donor’s message, if they wrote one</li>
+        </ul>
+      </div>
+      <div className="keyfacts-col">
+        <h3><Icon name="eyeOff" size={20} />Always private</h3>
+        <ul>
+          <li>Who sent it</li>
+          <li>What the organizer does with the money</li>
+          <li>The organizer’s balance and other accounts</li>
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+export const FAQ: { question: string; answer: ReactNode }[] = [
+  { question: 'How do I donate?', answer: 'Open a fundraiser, press Donate privately, choose an amount and open it in your wallet, or scan the code from your phone. You need DASH in your wallet’s shielded balance. There is no account to make.' },
+  { question: 'How do I know my donation arrived?', answer: 'On a verified fundraiser it appears in the list of donations about a minute after you send it, with the amount and your message. Your wallet also shows the payment as sent.' },
+  { question: 'What does Verified mean?', answer: 'The organizer published a viewing key for the fundraiser’s address. With it, anyone can count the payments that reached that address, so the total on the page is a count, not a claim. Your browser does the counting itself.' },
+  { question: 'Are donations really private?', answer: 'The amount, the time and your message are public on a verified fundraiser. Who sent them is not, to anyone, including the organizer. That holds when you pay from your shielded balance. A payment made straight from a public balance or from an exchange can be traced back to it.' },
+  { question: 'Can the viewing key move money?', answer: 'No. It can only read payments coming in to that address. It cannot spend, and it cannot see where the money goes afterwards.' },
+  { question: 'Can a viewing key be taken back?', answer: 'No. Once it is published, anyone who copied it can keep reading incoming payments. That is why an organizer should use an account kept for fundraising, never their everyday one.' },
+  { question: 'What if a fundraiser turns out to be fake?', answer: 'Report it from its page. A reviewer looks at every report, and a fundraiser that breaks the rules loses its review and disappears from the listings. Payments cannot be reversed, so give to people and projects you have reason to trust.' },
+  { question: `Does ${APP_NAME} take a fee?`, answer: `No. Donations go from wallet to wallet and ${APP_NAME} is never in between. The organizer pays a few cents in network fees to publish the fundraiser, and the donor pays the network’s usual payment fee.` },
+  { question: 'Where is my data kept?', answer: `${APP_NAME} has no server. Fundraisers are stored on Dash Platform, your browser reads them from there, and the only thing kept in your browser is a cache and, if you sign in, the key your wallet granted.` },
+];
+
+export function Faq({ items = FAQ }: { items?: typeof FAQ }) {
+  const [open, setOpen] = useState<number | null>(null);
+  return (
+    <div className="faq">
+      {items.map((item, index) => (
+        <div className="faq-item" key={item.question} data-open={open === index}>
+          <h3>
+            <button type="button" aria-expanded={open === index} aria-controls={`faq-${index}`} onClick={() => setOpen(open === index ? null : index)}>
+              <span>{item.question}</span>
+              <Icon name="chevronDown" />
+            </button>
+          </h3>
+          <div className="faq-answer" id={`faq-${index}`} role="region" hidden={open !== index}>
+            <p>{item.answer}</p>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -1,0 +1,107 @@
+import { useMemo } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { CampaignCard, CampaignCardSkeleton } from '@/components/CampaignCard';
+import { useCampaigns } from '@/data/hooks';
+import { useTallies } from '@/data/tallies';
+import { CATEGORIES, CATEGORY_LABEL, type Category } from '@/data/types';
+import { raised } from '@/lib/tally';
+
+const KINDS = [
+  { value: '', label: 'All' },
+  { value: 'project', label: 'Projects' },
+  { value: 'cause', label: 'Causes' },
+];
+const SORTS = [
+  { value: 'new', label: 'Newest' },
+  { value: 'raised', label: 'Most raised' },
+  { value: 'donations', label: 'Most donations' },
+];
+
+export function Explore() {
+  const [params, setParams] = useSearchParams();
+  const query = useCampaigns();
+  const tallies = useTallies();
+  const kind = params.get('kind') ?? '';
+  const category = (CATEGORIES as readonly string[]).includes(params.get('category') ?? '') ? (params.get('category') as Category) : '';
+  const sort = params.get('sort') ?? 'new';
+  const verifiedOnly = params.get('verified') === '1';
+
+  const set = (name: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(name, value);
+    else next.delete(name);
+    setParams(next, { replace: true });
+  };
+
+  const listed = useMemo(() => {
+    const all = (query.data?.campaigns ?? []).filter((campaign) => campaign.reviewed !== false && !campaign.duplicate && !campaign.closed);
+    const filtered = all.filter(
+      (campaign) => (!kind || campaign.kind === kind) && (!category || campaign.category === category) && (!verifiedOnly || tallies.get(campaign.id)?.status !== 'unverified'),
+    );
+    const total = (id: string) => raised(tallies.get(id)?.donations ?? []);
+    const count = (id: string) => tallies.get(id)?.donations.length ?? 0;
+    return [...filtered].sort((a, b) => {
+      if (sort === 'raised') return total(b.id) > total(a.id) ? 1 : total(b.id) < total(a.id) ? -1 : 0;
+      if (sort === 'donations') return count(b.id) - count(a.id);
+      return (b.createdAt ?? 0) - (a.createdAt ?? 0);
+    });
+  }, [query.data, kind, category, sort, verifiedOnly, tallies]);
+
+  const used = useMemo(() => new Set((query.data?.campaigns ?? []).map((campaign) => campaign.category)), [query.data]);
+
+  return (
+    <div className="container page">
+      <header className="page-head">
+        <h1>Explore fundraisers</h1>
+        <p className="muted">Every fundraiser here was read by a reviewer before it was listed.</p>
+      </header>
+
+      <div className="filters">
+        <div className="segmented" role="group" aria-label="Kind">
+          {KINDS.map((option) => (
+            <button key={option.value} type="button" aria-pressed={kind === option.value} onClick={() => set('kind', option.value)}>{option.label}</button>
+          ))}
+        </div>
+        <label className="filter-select">
+          <span className="sr-only">Category</span>
+          <select className="select" value={category} onChange={(event) => set('category', event.target.value)}>
+            <option value="">All categories</option>
+            {CATEGORIES.filter((option) => used.has(option) || option === category).map((option) => (
+              <option key={option} value={option}>{CATEGORY_LABEL[option]}</option>
+            ))}
+          </select>
+        </label>
+        <label className="filter-select">
+          <span className="sr-only">Sort by</span>
+          <select className="select" value={sort} onChange={(event) => set('sort', event.target.value === 'new' ? '' : event.target.value)}>
+            {SORTS.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
+          </select>
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={verifiedOnly} onChange={(event) => set('verified', event.target.checked ? '1' : '')} />
+          <span>Verified totals only</span>
+        </label>
+      </div>
+
+      {query.isError ? (
+        <div className="empty">
+          <h3>Could not reach Dash Platform</h3>
+          <p>Fundraisers are read straight from the network, and it did not answer.</p>
+          <button type="button" className="btn" onClick={() => void query.refetch()}>Try again</button>
+        </div>
+      ) : query.isPending ? (
+        <div className="grid-cards">{[0, 1, 2, 3, 4, 5].map((index) => <CampaignCardSkeleton key={index} />)}</div>
+      ) : listed.length === 0 ? (
+        <div className="empty">
+          <h3>Nothing matches those filters</h3>
+          <p>Try a wider search, or start the fundraiser you were looking for.</p>
+          <Link className="btn" to="/explore">Clear filters</Link>
+        </div>
+      ) : (
+        <div className="grid-cards">{listed.map((campaign) => <CampaignCard key={campaign.id} campaign={campaign} />)}</div>
+      )}
+    </div>
+  );
+}

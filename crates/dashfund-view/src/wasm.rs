@@ -5,6 +5,7 @@ use crate::address::{encode_address, Network, ShieldedAddress, ORCHARD_ADDRESS_S
 use crate::memo::Memo;
 use crate::message::MessageBox;
 use crate::view::{incoming_viewing_key_from_bytes, CampaignView};
+use crate::viewkey::{encode_viewing_key, parse_viewing_key};
 
 fn js_error(error: impl std::fmt::Display) -> JsError {
     JsError::new(&error.to_string())
@@ -39,6 +40,25 @@ pub fn address_from_bytes(raw: &[u8], testnet: bool) -> Result<String, JsError> 
 pub fn to_incoming_viewing_key(viewing_key: &[u8]) -> Result<Uint8Array, JsError> {
     let ivk = incoming_viewing_key_from_bytes(viewing_key).map_err(js_error)?;
     Ok(Uint8Array::from(ivk.to_bytes().as_slice()))
+}
+
+/// The 64-byte incoming viewing key a pasted key stands for. Refuses a key that names the
+/// other network.
+#[wasm_bindgen(js_name = "parseViewingKey")]
+pub fn parse_viewing_key_text(text: &str, testnet: bool) -> Result<Uint8Array, JsError> {
+    let (key, network) = parse_viewing_key(text).map_err(js_error)?;
+    let expected = if testnet { Network::Testnet } else { Network::Mainnet };
+    if network.is_some_and(|network| network != expected) {
+        return Err(js_error(crate::Error::ViewingKeyOfOtherNetwork));
+    }
+    Ok(Uint8Array::from(key.to_bytes().as_slice()))
+}
+
+#[wasm_bindgen(js_name = "formatViewingKey")]
+pub fn format_viewing_key(viewing_key: &[u8], testnet: bool) -> Result<String, JsError> {
+    let key = incoming_viewing_key_from_bytes(viewing_key).map_err(js_error)?;
+    let network = if testnet { Network::Testnet } else { Network::Mainnet };
+    Ok(encode_viewing_key(network, &key))
 }
 
 #[wasm_bindgen(js_name = "addressAt")]

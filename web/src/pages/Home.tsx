@@ -1,0 +1,241 @@
+import { useMemo } from 'react';
+import { Link } from 'react-router-dom';
+import { CampaignCard, CampaignCardSkeleton } from '@/components/CampaignCard';
+import { Cover } from '@/components/Cover';
+import { Icon } from '@/components/Icon';
+import { Redacted } from '@/components/Redacted';
+import { Faq, Journey, KeyExplainer } from '@/components/Sections';
+import { APP_NAME } from '@/config';
+import { useCampaigns } from '@/data/hooks';
+import { useTallies } from '@/data/tallies';
+import type { Campaign, Donation } from '@/data/types';
+import { formatDash, formatDashShort, percentOf, timeAgo } from '@/lib/format';
+import { raised } from '@/lib/tally';
+
+interface Recent {
+  campaign: Campaign;
+  donation: Donation;
+}
+
+function useRecent(campaigns: Campaign[]): { recent: Recent[]; total: bigint; count: number; settled: boolean } {
+  const tallies = useTallies();
+  return useMemo(() => {
+    const recent: Recent[] = [];
+    let total = 0n;
+    let count = 0;
+    let settled = campaigns.length > 0;
+    for (const campaign of campaigns) {
+      const tally = tallies.get(campaign.id);
+      if (!tally || (tally.status === 'pending' && tally.donations.length === 0)) settled = false;
+      if (!tally) continue;
+      total += raised(tally.donations);
+      count += tally.donations.length;
+      for (const donation of tally.donations) recent.push({ campaign, donation });
+    }
+    recent.sort((a, b) => (a.donation.position < b.donation.position ? 1 : -1));
+    return { recent: recent.slice(0, 12), total, count, settled };
+  }, [campaigns, tallies]);
+}
+
+function HeroLedger({ campaign, donations }: { campaign: Campaign | null; donations: Donation[] }) {
+  if (!campaign) {
+    return (
+      <div className="ledger" aria-hidden="true">
+        <div className="ledger-cover"><div className="cover skeleton" /></div>
+        <div className="ledger-body">
+          <p className="ledger-title"><span className="skeleton">A fundraiser title goes here</span></p>
+          <div className="progress" data-size="lg"><span style={{ width: 0 }} /></div>
+          <ul className="ledger-rows">
+            {[0, 1, 2].map((row) => (
+              <li key={row}><span className="skeleton">anonymous donor</span><span className="skeleton">0.00 DASH</span></li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    );
+  }
+  const total = raised(donations);
+  const percent = campaign.goal ? Math.min(100, percentOf(total, campaign.goal)) : 0;
+  return (
+    <Link className="ledger" to={`/f/${campaign.id}`}>
+      <div className="ledger-cover">
+        <Cover campaign={campaign} eager />
+        <span className="chip chip-overlay-verified"><Icon name="shield" />Verified</span>
+      </div>
+      <div className="ledger-body">
+        <p className="ledger-title">{campaign.title}</p>
+        <p className="ledger-amount">
+          <strong className="num">{formatDashShort(total)} DASH</strong>
+          {campaign.goal ? <span className="muted"> of {formatDashShort(campaign.goal)}</span> : null}
+        </p>
+        <div className="progress" data-size="lg"><span style={{ width: `${Math.max(percent, total > 0n ? 2 : 0)}%` }} /></div>
+        <ul className="ledger-rows">
+          {donations.slice(0, 3).map((donation) => (
+            <li key={donation.position.toString()}>
+              <span className="ledger-who">
+                <Redacted seed={donation.position} />
+                {donation.text ? <q>{donation.text}</q> : <span className="muted">gave</span>}
+              </span>
+              <span className="num">{formatDashShort(donation.credits)} DASH</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Link>
+  );
+}
+
+function Ticker({ recent }: { recent: Recent[] }) {
+  if (recent.length < 3) return null;
+  const items = recent.slice(0, 10);
+  return (
+    <div className="ticker" aria-label="Latest donations">
+      <div className="ticker-track">
+        {[0, 1].map((copy) => (
+          <ul key={copy} aria-hidden={copy === 1}>
+            {items.map(({ campaign, donation }) => (
+              <li key={`${copy}-${donation.position}`}>
+                <strong className="num">{formatDashShort(donation.credits)} DASH</strong>
+                <span>to</span>
+                <Link to={`/f/${campaign.id}`} tabIndex={copy === 1 ? -1 : undefined}>{campaign.title}</Link>
+                {donation.at ? <span className="muted">{timeAgo(donation.at)}</span> : null}
+              </li>
+            ))}
+          </ul>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Shelf({ title, subtitle, campaigns, loading, to }: { title: string; subtitle: string; campaigns: Campaign[]; loading: boolean; to: string }) {
+  if (!loading && campaigns.length === 0) return null;
+  return (
+    <section className="section container">
+      <header className="section-head">
+        <div>
+          <h2>{title}</h2>
+          <p className="muted">{subtitle}</p>
+        </div>
+        <Link className="btn btn-secondary btn-sm" to={to}>See all<Icon name="arrowRight" size={16} /></Link>
+      </header>
+      <div className="grid-cards">
+        {loading ? [0, 1, 2].map((index) => <CampaignCardSkeleton key={index} />) : campaigns.slice(0, campaigns.length >= 6 ? 6 : campaigns.length >= 3 ? 3 : campaigns.length).map((campaign) => <CampaignCard key={campaign.id} campaign={campaign} />)}
+      </div>
+    </section>
+  );
+}
+
+export function Home() {
+  const query = useCampaigns();
+  const tallies = useTallies();
+  const listed = useMemo(() => (query.data?.campaigns ?? []).filter((campaign) => campaign.reviewed !== false && !campaign.duplicate && !campaign.closed), [query.data]);
+  const { recent, total, count, settled } = useRecent(listed);
+  const loading = query.isPending;
+
+  const featured = useMemo(() => {
+    const verified = listed.filter((campaign) => tallies.get(campaign.id)?.status !== 'unverified');
+    return [...verified].sort((a, b) => (tallies.get(b.id)?.donations.length ?? 0) - (tallies.get(a.id)?.donations.length ?? 0))[0] ?? null;
+  }, [listed, tallies]);
+
+  return (
+    <>
+      <section className="hero container">
+        <div className="hero-copy">
+          <h1>Give without a name. Raise with proof.</h1>
+          <p className="hero-lede">
+            Raise DASH for a project you believe in or someone who needs it. Donors stay anonymous, the money goes straight to the organizer, and every total on the page can be counted again by anyone.
+          </p>
+          <div className="hero-actions">
+            <Link className="btn btn-lg" to="/start">Start a fundraiser</Link>
+            <Link className="btn btn-lg btn-secondary" to="/explore">Explore fundraisers</Link>
+          </div>
+          <ul className="hero-points">
+            <li><Icon name="check" size={18} />Reviewed by a person before it is listed</li>
+            <li><Icon name="check" size={18} />No account needed to give</li>
+            <li><Icon name="check" size={18} />No fee, and nobody holds the money</li>
+          </ul>
+        </div>
+        <div className="hero-art">
+          <HeroLedger campaign={featured} donations={featured ? (tallies.get(featured.id)?.donations ?? []) : []} />
+        </div>
+      </section>
+
+      <section className="container">
+        <div className="stats">
+          <div className="stats-main">
+            <p className="stats-label">Raised on {APP_NAME} so far</p>
+            <p className="stats-total num"><span className={settled ? undefined : 'skeleton'}>{formatDash(total, 4)}</span> <small>DASH</small></p>
+            <p className="stats-note">Counted in your browser from the fundraisers’ public viewing keys. Anyone can count it again.</p>
+          </div>
+          <dl className="stats-side">
+            <div><dt>Private donations</dt><dd className="num"><span className={settled ? undefined : 'skeleton'}>{count.toLocaleString('en-US')}</span></dd></div>
+            <div><dt>Fundraisers live</dt><dd className="num"><span className={loading ? 'skeleton' : undefined}>{listed.length}</span></dd></div>
+          </dl>
+        </div>
+      </section>
+
+      <Ticker recent={recent} />
+
+      {query.isError ? (
+        <section className="section container">
+          <div className="empty">
+            <h3>Could not reach Dash Platform</h3>
+            <p>Fundraisers are read straight from the network, and it did not answer.</p>
+            <button type="button" className="btn" onClick={() => void query.refetch()}>Try again</button>
+          </div>
+        </section>
+      ) : (
+        <>
+          <Shelf title="Support a project" subtitle="Open-source software, events and infrastructure for Dash." campaigns={listed.filter((campaign) => campaign.kind === 'project')} loading={loading} to="/explore?kind=project" />
+          <Shelf title="Help someone in need" subtitle="Medical bills, education and emergencies." campaigns={listed.filter((campaign) => campaign.kind === 'cause')} loading={loading} to="/explore?kind=cause" />
+          {!loading && listed.length === 0 ? (
+            <section className="section container">
+              <div className="empty">
+                <h3>No fundraisers yet</h3>
+                <p>The first one could be yours. It takes a shielded address and a story.</p>
+                <Link className="btn" to="/start">Start a fundraiser</Link>
+              </div>
+            </section>
+          ) : null}
+        </>
+      )}
+
+      <section className="night">
+        <div className="container">
+          <header className="night-head">
+            <h2>How a donation travels</h2>
+            <p>Sealed from the moment it leaves the donor’s wallet. On the page it is an amount and a kind word, never a name.</p>
+          </header>
+          <Journey />
+        </div>
+      </section>
+
+      <section className="section container split">
+        <div>
+          <h2>One key. Read‑only.<br />Incoming only.</h2>
+          <p className="split-lede">
+            An organizer who shares a viewing key lets the page count donations as they arrive. The key cannot spend, and it never shows where the money goes next.
+          </p>
+          <Link className="btn btn-secondary" to="/how-it-works#viewing-keys">How viewing keys work<Icon name="arrowRight" size={16} /></Link>
+        </div>
+        <KeyExplainer />
+      </section>
+
+      <section className="section container narrow" id="faq">
+        <h2 className="center">Questions, answered</h2>
+        <Faq />
+      </section>
+
+      <section className="container">
+        <div className="cta">
+          <div>
+            <h2>Start with a story and an address.</h2>
+            <p>Sign in with your Dash wallet, tell people what you are raising for, and share the link.</p>
+          </div>
+          <Link className="btn btn-lg btn-onnight" to="/start">Start a fundraiser</Link>
+        </div>
+      </section>
+    </>
+  );
+}

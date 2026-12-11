@@ -47,13 +47,13 @@
         "summary": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 200,
+          "maxLength": 160,
           "position": 1
         },
         "story": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 4000,
+          "maxLength": 5000,
           "position": 2
         },
         "kind": {
@@ -65,12 +65,29 @@
           "maxLength": 7,
           "position": 3
         },
+        "category": {
+          "type": "string",
+          "enum": [
+            "community",
+            "open-source",
+            "education",
+            "infrastructure",
+            "events",
+            "medical",
+            "emergency",
+            "animals",
+            "environment",
+            "other"
+          ],
+          "maxLength": 14,
+          "position": 4
+        },
         "address": {
           "type": "array",
           "byteArray": true,
           "minItems": 43,
           "maxItems": 43,
-          "position": 4,
+          "position": 5,
           "description": "Raw Orchard payment address donations are sent to"
         },
         "viewingKey": {
@@ -78,7 +95,7 @@
           "byteArray": true,
           "minItems": 64,
           "maxItems": 64,
-          "position": 5,
+          "position": 6,
           "description": "Incoming viewing key of the address; publishing it lets anyone verify donations"
         },
         "messageKey": {
@@ -86,25 +103,52 @@
           "byteArray": true,
           "minItems": 32,
           "maxItems": 32,
-          "position": 6,
+          "position": 7,
           "description": "Secret key donationNote entries are sealed to; publishing it lets anyone read them"
         },
         "goal": {
           "type": "integer",
           "minimum": 1,
           "maximum": 9007199254740991,
-          "position": 7,
+          "position": 8,
           "description": "Goal in credits"
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "position": 9
         },
         "link": {
           "type": "string",
           "format": "uri",
-          "maxLength": 512,
-          "position": 8
+          "maxLength": 255,
+          "position": 10
+        },
+        "spending": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 800,
+          "position": 11,
+          "description": "How the funds will be used: one line per item, an amount in credits, a tab, then a label"
+        },
+        "cover": {
+          "type": "array",
+          "byteArray": true,
+          "minItems": 32,
+          "maxItems": 32,
+          "position": 12,
+          "description": "The group id of the media documents that hold the cover image"
+        },
+        "coverChunks": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12,
+          "position": 13
         },
         "closed": {
           "type": "boolean",
-          "position": 9
+          "position": 14
         }
       },
       "required": [
@@ -112,9 +156,62 @@
         "summary",
         "story",
         "kind",
+        "category",
         "address",
         "$createdAt",
         "$updatedAt"
+      ],
+      "additionalProperties": false
+    },
+    "media": {
+      "type": "object",
+      "documentsMutable": false,
+      "canBeDeleted": true,
+      "indices": [
+        {
+          "name": "ownerGroupIndex",
+          "properties": [
+            {
+              "$ownerId": "asc"
+            },
+            {
+              "group": "asc"
+            },
+            {
+              "index": "asc"
+            }
+          ],
+          "unique": true
+        }
+      ],
+      "properties": {
+        "group": {
+          "type": "array",
+          "byteArray": true,
+          "minItems": 32,
+          "maxItems": 32,
+          "position": 0,
+          "description": "Random id shared by the pieces of one file"
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 11,
+          "position": 1
+        },
+        "data": {
+          "type": "array",
+          "byteArray": true,
+          "minItems": 1,
+          "maxItems": 4000,
+          "position": 2,
+          "description": "One piece of a WebP image"
+        }
+      },
+      "required": [
+        "group",
+        "index",
+        "data"
       ],
       "additionalProperties": false
     },
@@ -151,12 +248,7 @@
           "minItems": 43,
           "maxItems": 43,
           "position": 1,
-          "description": "The campaign address that was reviewed; an approval stops applying if the campaign changes it"
-        },
-        "ownershipChecked": {
-          "type": "boolean",
-          "position": 3,
-          "description": "A test payment confirmed the organizer can read payments to the address"
+          "description": "The campaign address that was reviewed"
         },
         "revision": {
           "type": "integer",
@@ -164,6 +256,21 @@
           "maximum": 9007199254740991,
           "position": 2,
           "description": "The campaign revision that was reviewed; an approval stops applying when the campaign is edited"
+        },
+        "ownershipChecked": {
+          "type": "boolean",
+          "position": 3,
+          "description": "A test payment confirmed the organizer can read payments to the address"
+        },
+        "identityChecked": {
+          "type": "boolean",
+          "position": 4,
+          "description": "The reviewer spoke with the organizer"
+        },
+        "evidenceChecked": {
+          "type": "boolean",
+          "position": 5,
+          "description": "The reviewer saw evidence for the fundraiser's claims"
         }
       },
       "required": [
@@ -174,10 +281,81 @@
       ],
       "additionalProperties": false
     },
+    "report": {
+      "type": "object",
+      "documentsMutable": false,
+      "canBeDeleted": true,
+      "indices": [
+        {
+          "name": "campaignCreated",
+          "properties": [
+            {
+              "campaignId": "asc"
+            },
+            {
+              "$createdAt": "asc"
+            }
+          ]
+        },
+        {
+          "name": "created",
+          "properties": [
+            {
+              "$createdAt": "asc"
+            }
+          ]
+        },
+        {
+          "name": "ownerCampaign",
+          "properties": [
+            {
+              "$ownerId": "asc"
+            },
+            {
+              "campaignId": "asc"
+            }
+          ],
+          "unique": true
+        }
+      ],
+      "properties": {
+        "campaignId": {
+          "type": "array",
+          "byteArray": true,
+          "minItems": 32,
+          "maxItems": 32,
+          "contentMediaType": "application/x.dash.dpp.identifier",
+          "position": 0
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "scam",
+            "impersonation",
+            "illegal",
+            "other"
+          ],
+          "maxLength": 13,
+          "position": 1
+        },
+        "details": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "position": 2
+        }
+      },
+      "required": [
+        "campaignId",
+        "reason",
+        "$createdAt"
+      ],
+      "additionalProperties": false
+    },
     "donationNote": {
       "type": "object",
       "private": {
-        "entrySize": 1024
+        "entrySize": 1600
       },
       "documentsMutable": false,
       "canBeDeleted": false,
@@ -185,7 +363,7 @@
         "message": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 150,
+          "maxLength": 280,
           "position": 0
         },
         "name": {
