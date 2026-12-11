@@ -80,7 +80,8 @@ try {
   }
 
   for (const [index, donation] of state.donations.entries()) {
-    if (donation.lock.broadcast) continue;
+    // A lock that was accepted can still be dropped before it is mined, so each pending one is looked up again.
+    if (donation.done) continue;
     for (;;) {
       try {
         await broadcastAssetLock(donation.lock, `${state.splitTxid}:${index}`, save);
