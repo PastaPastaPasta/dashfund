@@ -7,7 +7,7 @@ import { Redacted } from '@/components/Redacted';
 import { Faq, Journey, KeyExplainer } from '@/components/Sections';
 import { APP_NAME } from '@/config';
 import { useCampaigns } from '@/data/hooks';
-import { useTallies } from '@/data/tallies';
+import { tallyOf, useTallies } from '@/data/tallies';
 import type { Campaign, Donation } from '@/data/types';
 import { formatDash, formatDashShort, percentOf, timeAgo } from '@/lib/format';
 import { raised } from '@/lib/tally';
@@ -25,9 +25,8 @@ function useRecent(campaigns: Campaign[]): { recent: Recent[]; total: bigint; co
     let count = 0;
     let settled = campaigns.length > 0;
     for (const campaign of campaigns) {
-      const tally = tallies.get(campaign.id);
-      if (!tally || (tally.status === 'pending' && tally.donations.length === 0)) settled = false;
-      if (!tally) continue;
+      const tally = tallyOf(tallies, campaign);
+      if (tally.status === 'pending' && tally.donations.length === 0) settled = false;
       total += raised(tally.donations);
       count += tally.donations.length;
       for (const donation of tally.donations) recent.push({ campaign, donation });
@@ -44,6 +43,7 @@ function HeroLedger({ campaign, donations }: { campaign: Campaign | null; donati
         <div className="ledger-cover"><div className="cover skeleton" /></div>
         <div className="ledger-body">
           <p className="ledger-title"><span className="skeleton">A fundraiser title goes here</span></p>
+          <p className="ledger-amount"><strong className="num"><span className="skeleton">0.00 DASH</span></strong></p>
           <div className="progress" data-size="lg"><span style={{ width: 0 }} /></div>
           <ul className="ledger-rows">
             {[0, 1, 2].map((row) => (
@@ -136,11 +136,13 @@ export function Home() {
         .sort((a, b) => Number(Boolean(b.viewingKey)) - Number(Boolean(a.viewingKey)) || (b.createdAt ?? 0) - (a.createdAt ?? 0)),
     [query.data],
   );
-  const { recent, total, count, settled } = useRecent(listed);
+  const counted = useRecent(listed);
+  const { recent, total, count } = counted;
+  const settled = counted.settled || (!query.isPending && listed.length === 0);
   const loading = query.isPending;
 
   const featured = useMemo(() => {
-    const verified = listed.filter((campaign) => tallies.get(campaign.id)?.status !== 'unverified');
+    const verified = listed.filter((campaign) => tallyOf(tallies, campaign).status !== 'unverified');
     return [...verified].sort((a, b) => (tallies.get(b.id)?.donations.length ?? 0) - (tallies.get(a.id)?.donations.length ?? 0))[0] ?? null;
   }, [listed, tallies]);
 

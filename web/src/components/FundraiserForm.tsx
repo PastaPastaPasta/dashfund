@@ -19,6 +19,8 @@ const DRAFT_KEY = `dashfund:${NETWORK}:${CONTRACT_ID ?? 'none'}:draft:v1`;
 const STEPS = ['Basics', 'Story', 'Receiving', 'Review'] as const;
 const STORY_BYTES = 5000;
 const MAX_SPENDING = 8;
+/** The largest goal the contract stores, in credits. */
+const MAX_GOAL = 9_007_199_254_740_991n;
 
 interface FormState {
   kind: CampaignKind;
@@ -149,6 +151,8 @@ export function FundraiserForm({ existing }: { existing?: Campaign }) {
   const [publishing, setPublishing] = useState<PublishState | null>(null);
   const [dragging, setDragging] = useState(false);
   const dirty = useRef(false);
+  /** The picture already stored on Dash Platform by an attempt that failed later, so a retry does not pay for it twice. */
+  const stored = useRef<{ bytes: Uint8Array; cover: { group: string; chunks: number } } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const top = useRef<HTMLDivElement>(null);
 
@@ -184,6 +188,11 @@ export function FundraiserForm({ existing }: { existing?: Campaign }) {
     .map((line) => ({ label: line.label.trim(), credits: parseDash(line.amount) }))
     .filter((line): line is { label: string; credits: bigint } => Boolean(line.label) && line.credits !== null && line.credits > 0n);
   const planned = spending.reduce((sum, line) => sum + line.credits, 0n);
+  const halfFilled = form.spending.some((line) => {
+    const credits = parseDash(line.amount);
+    return (line.label.trim() !== '' || line.amount.trim() !== '') && (!line.label.trim() || credits === null || credits <= 0n);
+  });
+  const spendingError = halfFilled ? 'Give each spending item a name and an amount, or remove it.' : '';
   const linkError = (() => {
     if (!form.link.trim()) return '';
     try {
@@ -197,10 +206,11 @@ export function FundraiserForm({ existing }: { existing?: Campaign }) {
     [
       form.title.trim().length < 3 ? 'Give the fundraiser a title.' : '',
       !form.summary.trim() ? 'Add a one-line summary.' : '',
-      form.goal.trim() && (!goal || goal <= 0n) ? 'The goal should be an amount like 25.' : '',
+      form.goal.trim() && (!goal || goal <= 0n) ? 'The goal should be an amount like 25.' : goal && goal > MAX_GOAL ? 'That goal is too large to store. Use 90,000 DASH or less.' : '',
     ],
-    [!form.story.trim() ? 'Tell the story.' : '', storyBytes > STORY_BYTES ? 'The story is too long.' : '', linkError],
+    [!form.story.trim() ? 'Tell the story.' : '', storyBytes > STORY_BYTES ? 'The story is too long.' : '', spendingError, linkError],
     [
+      !viewerReady ? 'The address check is still loading. Try again in a moment.' : '',
       !form.address.trim() ? 'Add the address donations go to.' : receiving.addressError,
       !form.withoutKey && !form.viewingKey.trim() ? 'Add the viewing key, or choose to publish without one.' : receiving.keyError,
       !form.withoutKey && receiving.key && !form.understood ? 'Confirm that you understand what the key shows.' : '',
@@ -243,9 +253,12 @@ export function FundraiserForm({ existing }: { existing?: Campaign }) {
     const signer = signerOf(session);
     try {
       let cover = removePicture ? null : (existing?.cover ?? null);
-      if (picture) {
+      if (picture && stored.current?.bytes === picture.bytes) {
+        cover = stored.current.cover;
+      } else if (picture) {
         setPublishing({ phase: 'picture', done: 0, total: 1 });
         cover = await source.uploadCover(signer, picture.bytes, (done, total) => setPublishing({ phase: 'picture', done, total }));
+        stored.current = { bytes: picture.bytes, cover };
       }
       setPublishing({ phase: 'saving', done: 0, total: 1 });
       const draft: CampaignDraft = {

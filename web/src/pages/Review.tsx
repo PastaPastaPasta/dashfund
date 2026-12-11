@@ -20,7 +20,7 @@ function ReviewRow({ campaign, reports, onDone }: { campaign: Campaign; reports:
   const { session } = useAuth();
   const toast = useToast();
   const organizer = useOrganizer(campaign.ownerId);
-  const tally = useTally(campaign.id);
+  const tally = useTally(campaign);
   const [checks, setChecks] = useState<ReviewChecks>({
     ownershipChecked: campaign.review?.ownershipChecked ?? false,
     identityChecked: campaign.review?.identityChecked ?? false,

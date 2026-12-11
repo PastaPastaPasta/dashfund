@@ -58,13 +58,16 @@ try {
   }).trim();
   console.log(`broadcasting a ${transitionHex.length / 2} byte transition`);
   const transition = StateTransition.fromHex(transitionHex);
+  let landedEarlier = false;
   try {
     await sdk.stateTransitions.broadcastStateTransition(transition);
   } catch (error) {
     // A re-run after a lost response finds the asset lock consumed: the first broadcast landed.
+    // This run's transition is a different one (fresh randomness), so there is nothing to wait for.
     if (!/already (been )?(consumed|used|completely used)|AssetLock.*Consumed/i.test(describeError(error))) throw error;
+    landedEarlier = true;
   }
-  await sdk.stateTransitions.waitForAffectedState(transition);
+  if (!landedEarlier) await sdk.stateTransitions.waitForAffectedState(transition);
   state.done = true;
   save();
   console.log(JSON.stringify({ donated: true, address: state.address }));

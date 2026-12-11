@@ -21,8 +21,17 @@ export function paymentLink(address: string, credits: bigint | null, message: st
   return `dash:${address}${query.length ? `?${query.join('&')}` : ''}`;
 }
 
-/** `checked` is false while `campaign` is a remembered copy: paying waits until it is read from the network again. */
-export function DonateDialog({ campaign, checked, open, onClose }: { campaign: Campaign; checked: boolean; open: boolean; onClose(): void }) {
+interface DonateDialogProps {
+  campaign: Campaign;
+  /** False while `campaign` is a remembered copy: paying waits until it is read from the network again. */
+  checked: boolean;
+  checkFailed: boolean;
+  onRetry(): void;
+  open: boolean;
+  onClose(): void;
+}
+
+export function DonateDialog({ campaign, checked, checkFailed, onRetry, open, onClose }: DonateDialogProps) {
   const [choice, setChoice] = useState('1');
   const [other, setOther] = useState('');
   const [message, setMessage] = useState('');
@@ -87,7 +96,15 @@ export function DonateDialog({ campaign, checked, open, onClose }: { campaign: C
           </div>
         </fieldset>
 
-        {!viewerReady && campaign.viewingKey && !campaign.duplicate ? (
+        {checkFailed ? (
+          <div className="notice notice-caution">
+            <Icon name="alert" />
+            <div>
+              <strong>Could not reach Dash Platform.</strong> This is the fundraiser as you last saw it. Its address is shown once it has been read again.{' '}
+              <button type="button" className="link-btn" onClick={onRetry}>Try again</button>
+            </div>
+          </div>
+        ) : !viewerReady && campaign.viewingKey && !campaign.duplicate ? (
           <div className="notice"><Icon name="shield" /><div><span className="skeleton">Checking that the address belongs to this fundraiser’s viewing key, in your browser</span></div></div>
         ) : check ? (
           <div className="notice notice-ok">
@@ -115,15 +132,15 @@ export function DonateDialog({ campaign, checked, open, onClose }: { campaign: C
             <Icon name="wallet" size={20} />
             <span>{!checked ? 'Checking for changes' : amountError || (choice === 'other' && !other.trim()) ? 'Enter an amount' : `Open in my wallet${credits && credits > 0n ? ` · ${formatDash(credits)} DASH` : ''}`}</span>
           </a>
-          <CopyButton value={campaign.address} className="btn btn-secondary btn-lg" copied="Address copied">Copy address</CopyButton>
+          <CopyButton value={checked ? campaign.address : ''} className="btn btn-secondary btn-lg" copied="Address copied">Copy address</CopyButton>
         </div>
 
         <div className="donate-qr">
-          <button type="button" className="donate-qr-toggle" aria-expanded={showQr} onClick={() => setShowQr((value) => !value)}>
+          <button type="button" className="donate-qr-toggle" aria-expanded={checked && showQr} disabled={!checked} onClick={() => setShowQr((value) => !value)}>
             <span><Icon name="qr" size={18} />Paying from another device? Show the code</span>
             <Icon name="chevronDown" size={18} />
           </button>
-          {showQr ? (
+          {checked && showQr ? (
             <div className="donate-qr-body">
               <div className="qr" role="img" aria-label="Payment code" dangerouslySetInnerHTML={{ __html: qr }} />
               <p className="address-full">{campaign.address}</p>

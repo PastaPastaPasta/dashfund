@@ -271,6 +271,22 @@
           "type": "boolean",
           "position": 5,
           "description": "The reviewer saw evidence for the fundraiser's claims"
+        },
+        "digest": {
+          "type": "array",
+          "byteArray": true,
+          "minItems": 32,
+          "maxItems": 32,
+          "position": 6,
+          "description": "SHA-256 of the campaign's content as it was reviewed; an approval applies only to exactly that content"
+        },
+        "coverDigest": {
+          "type": "array",
+          "byteArray": true,
+          "minItems": 32,
+          "maxItems": 32,
+          "position": 7,
+          "description": "SHA-256 of the cover picture that was reviewed, when the campaign has one"
         }
       },
       "required": [

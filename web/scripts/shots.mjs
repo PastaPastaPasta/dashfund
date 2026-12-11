@@ -5,7 +5,6 @@
 import { chromium } from 'playwright-core';
 
 const [base, out, filter] = process.argv.slice(2);
-const FIRST = '1111111111111111111111111111111211111111111';
 const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome' });
 const sizes = { desktop: { width: 1440, height: 900 }, narrow: { width: 900, height: 800 }, mobile: { width: 390, height: 844 } };
 const problems = [];
@@ -51,4 +50,3 @@ for (const scheme of ['light', 'dark']) {
 }
 await browser.close();
 console.log(problems.length ? problems.join('\n') : 'no console errors, no overflow');
-void FIRST;

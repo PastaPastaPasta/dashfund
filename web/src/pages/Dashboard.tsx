@@ -109,6 +109,12 @@ export function EditFundraiser() {
       </header>
       {!session ? (
         <SignedOut what="this fundraiser" />
+      ) : query.isError ? (
+        <div className="empty">
+          <h3>Could not reach Dash Platform</h3>
+          <p>Your fundraiser is read straight from the network, and it did not answer.</p>
+          <button type="button" className="btn" onClick={() => void query.refetch()}>Try again</button>
+        </div>
       ) : query.isPending ? (
         <div className="card wizard-body"><p><span className="skeleton">Loading your fundraiser from Dash Platform</span></p></div>
       ) : campaign ? (

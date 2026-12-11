@@ -70,7 +70,11 @@ jobs:
           VITE_SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
           pnpm exec vite build
+          pnpm exec vite preview --port 4391 --strictPort > /dev/null 2>&1 &
+          for _ in $(seq 50); do curl -fs "http://localhost:4391$DASHFUND_BASE" > /dev/null && break; sleep 0.2; done
+          node scripts/snapshot.mjs "http://localhost:4391$DASHFUND_BASE" dist || echo "::warning::no snapshot: first visits wait for the network"
           cp dist/index.html dist/404.html
+          touch dist/.nojekyll
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         with:

@@ -13,6 +13,7 @@ import { APP_NAME, CONTACT_EMAIL } from '@/config';
 import { source } from '@/data';
 import { useCampaign, useOrganizer } from '@/data/hooks';
 import { useTally } from '@/data/tallies';
+import { countable } from '@/data/tallystore';
 import { CATEGORY_LABEL, REPORT_REASONS, REPORT_REASON_LABEL, type Campaign, type Donation, type ReportReason, type Tally } from '@/data/types';
 import { describeError } from '@/lib/errors';
 import { daysRunning, formatDash, formatDashShort, formatDate, middle, percentOf, plural, timeAgo } from '@/lib/format';
@@ -46,7 +47,7 @@ function ReviewChip({ campaign }: { campaign: Campaign }) {
   const review = campaign.review;
   const checks: [boolean, string][] = [
     [true, 'A reviewer read this fundraiser and found it within the rules.'],
-    [true, 'The address belongs to the published viewing key. Your browser checks this again before you donate.'],
+    [countable(campaign), countable(campaign) ? 'The address belongs to the published viewing key. Your browser checks this again before you donate.' : 'No viewing key is published, so the total cannot be counted.'],
     [Boolean(review?.ownershipChecked), 'The organizer proved they can read payments to this address.'],
     [Boolean(review?.identityChecked), 'A reviewer spoke with the organizer.'],
     [Boolean(review?.evidenceChecked), 'A reviewer saw evidence for what the fundraiser says.'],
@@ -142,10 +143,18 @@ function Words({ tally }: { tally: Tally }) {
   );
 }
 
-function VerifiedBox({ campaign }: { campaign: Campaign }) {
+function VerifiedBox({ campaign, tally }: { campaign: Campaign; tally: Tally }) {
   const [open, setOpen] = useState(false);
   const viewerReady = useViewerReady();
-  if (!campaign.viewingKey || campaign.duplicate) {
+  const keyText = useMemo(() => {
+    if (!viewerReady || !campaign.viewingKey) return '';
+    try {
+      return viewingKeyText(campaign.viewingKey);
+    } catch {
+      return '';
+    }
+  }, [viewerReady, campaign.viewingKey]);
+  if (!campaign.viewingKey || tally.status === 'unverified') {
     return (
       <div className="vbox" data-tone="plain">
         <div className="vbox-head vbox-static">
@@ -158,7 +167,6 @@ function VerifiedBox({ campaign }: { campaign: Campaign }) {
       </div>
     );
   }
-  const keyText = viewerReady ? viewingKeyText(campaign.viewingKey) : '';
   return (
     <div className="vbox" data-open={open}>
       <button type="button" className="vbox-head" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
@@ -241,7 +249,7 @@ function Sidebar({ campaign, tally, onDonate, onShare }: { campaign: Campaign; t
         <Icon name="heart" size={20} />{campaign.closed ? 'This fundraiser is closed' : 'Donate privately'}
       </button>
       <button type="button" className="btn btn-secondary btn-block" onClick={onShare}><Icon name="share" size={18} />Share this fundraiser</button>
-      <VerifiedBox campaign={campaign} />
+      <VerifiedBox campaign={campaign} tally={tally} />
       <Recent tally={tally} />
     </aside>
   );
@@ -328,8 +336,8 @@ function FundraiserSkeleton() {
 
 export function Fundraiser() {
   const { id } = useParams();
-  const { campaign, state, checked, retry } = useCampaign(id);
-  const tally = useTally(id ?? '');
+  const { campaign, state, checked, checkFailed, retry } = useCampaign(id);
+  const tally = useTally(campaign);
   const organizer = useOrganizer(campaign?.ownerId);
   const { session } = useAuth();
   const toast = useToast();
@@ -345,7 +353,9 @@ export function Fundraiser() {
 
   const link = useMemo(() => {
     try {
-      return campaign?.link ? new URL(campaign.link) : null;
+      // Anything but a web page (a wallet link, a script) is not shown as a link.
+      const url = campaign?.link ? new URL(campaign.link) : null;
+      return url?.protocol === 'https:' ? url : null;
     } catch {
       return null;
     }
@@ -449,7 +459,7 @@ export function Fundraiser() {
         <button type="button" className="btn" disabled={campaign.closed || campaign.duplicate} onClick={() => setDonating(true)}>Donate privately</button>
       </div>
 
-      <DonateDialog campaign={campaign} checked={checked} open={donating} onClose={() => setDonating(false)} />
+      <DonateDialog campaign={campaign} checked={checked} checkFailed={checkFailed} onRetry={retry} open={donating} onClose={() => setDonating(false)} />
       <ReportDialog campaign={campaign} open={reporting} onClose={() => setReporting(false)} />
     </div>
   );

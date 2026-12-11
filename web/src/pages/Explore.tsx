@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { CampaignCard, CampaignCardSkeleton } from '@/components/CampaignCard';
 import { Icon } from '@/components/Icon';
 import { useCampaigns } from '@/data/hooks';
-import { useTallies } from '@/data/tallies';
+import { tallyOf, useTallies } from '@/data/tallies';
 import { CATEGORIES, CATEGORY_LABEL, type Category } from '@/data/types';
 import { raised } from '@/lib/tally';
 
@@ -41,7 +41,7 @@ export function Explore() {
     const filtered = all.filter((campaign) => {
       if (kind && campaign.kind !== kind) return false;
       if (category && campaign.category !== category) return false;
-      if (verifiedOnly && tallies.get(campaign.id)?.status === 'unverified') return false;
+      if (verifiedOnly && tallyOf(tallies, campaign).status === 'unverified') return false;
       const text = `${campaign.title} ${campaign.summary} ${campaign.story} ${campaign.location ?? ''} ${CATEGORY_LABEL[campaign.category]}`.toLowerCase();
       return words.every((word) => text.includes(word));
     });

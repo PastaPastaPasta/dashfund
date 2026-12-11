@@ -19,8 +19,10 @@ hidden.
 - A donation's 36-byte memo carries a short text, or a 32-byte reference to a longer message
   stored as a `donationNote` private document entry (protocol version 15).
 - `approval` documents signed by a curator identity mark the fundraisers that were reviewed.
-  An approval names the campaign's address and revision, so editing a campaign voids it. With
-  a curator configured, the site lists only approved fundraisers and reads them by id.
+  An approval names the campaign's address, its revision and a SHA-256 of its content, plus
+  a SHA-256 of its picture, so it applies only to exactly what the reviewer saw: an edit, a
+  deleted and recreated campaign or a swapped picture all void it. With a curator
+  configured, the site lists only approved fundraisers and reads them by id.
 - When several campaigns name one address, only one shows its total: a reviewed one first,
   then the earliest.
 
@@ -69,6 +71,9 @@ pnpm e2e           # browser tests against the sample-data build, desktop and ph
   visit shows them at once. Paying waits until the fundraiser has been read again.
 - What the browser just wrote is kept for two minutes, so a node that is one block behind
   cannot undo an edit or an approval on screen.
+- A published build carries a snapshot of the list and the pictures (`scripts/snapshot.mjs`),
+  which a first visit shows while the SDK downloads. Totals are never in it; they are always
+  counted in the browser.
 
 ## Scripts (`web/scripts`)
 
@@ -76,7 +81,7 @@ pnpm e2e           # browser tests against the sample-data build, desktop and ph
 |---|---|
 | `provision-identity.mjs <role>` | Creates an identity from a funded Core address |
 | `register-name.mjs <role> <name>` | Registers a username for an identity |
-| `register-contract.mjs <role>` | Registers the contract |
+| `register-contract.mjs <role> [--update]` | Registers the contract, or publishes its next version |
 | `testnet-create.mjs <url> <role> <sample>` | Publishes a sample fundraiser through the site, as an organizer would |
 | `testnet-approve.mjs <url> <role>` | Approves the waiting fundraisers through the review queue |
 | `seed-donations.mjs` | Sends the sample donations, each from its own Core asset lock |
@@ -84,6 +89,8 @@ pnpm e2e           # browser tests against the sample-data build, desktop and ph
 | `delete-document.mjs` | Deletes a document its owner no longer wants |
 | `show.mjs [--donations]` | Lists fundraisers and what their keys open, read from the chain |
 | `scan-bench.mjs` | Times a full scan of the pool |
+| `snapshot.mjs <url> <dir>` | Writes the first-visit snapshot into a built site |
+| `testnet-smoke.mjs` | Closes, reopens, reports and re-approves a fundraiser on the live site |
 | `shots.mjs <url> <dir>` | Screenshots of the sample-data build |
 
 Keys the scripts create are kept under `~/.local/share/dashfund`, never in the repository.

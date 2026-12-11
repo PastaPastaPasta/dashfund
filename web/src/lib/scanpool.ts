@@ -31,6 +31,7 @@ function workers(): Worker[] {
         else pending.resolve(data.found);
       };
       worker.onerror = dismiss;
+      worker.onmessageerror = dismiss;
       team.push(worker);
     }
   } catch {

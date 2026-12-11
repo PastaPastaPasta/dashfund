@@ -68,7 +68,7 @@ export function GeneratedCover({ seed, category }: { seed: string; category: Cat
 }
 
 /** A fundraiser's picture at 16:9: its own, or generated art while that loads or when it has none. */
-export function Cover({ campaign, eager = false }: { campaign: Pick<Campaign, 'id' | 'ownerId' | 'cover' | 'category' | 'title'>; eager?: boolean }) {
+export function Cover({ campaign, eager = false }: { campaign: Pick<Campaign, 'id' | 'ownerId' | 'cover' | 'category' | 'title' | 'reviewed' | 'review'>; eager?: boolean }) {
   const { url } = useCover(campaign);
   return (
     <div className="cover">

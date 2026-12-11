@@ -64,7 +64,7 @@ async function seed(): Promise<Campaign[]> {
       createdAt,
       updatedAt: createdAt,
       reviewed: index !== 8,
-      review: index === 8 ? null : { ownershipChecked: true, identityChecked: index % 2 === 0, evidenceChecked: index % 3 === 0, reviewedAt: createdAt + 20 * HOUR, stale: false },
+      review: index === 8 ? null : { ownershipChecked: true, identityChecked: index % 2 === 0, evidenceChecked: index % 3 === 0, reviewedAt: createdAt + 20 * HOUR, stale: false, coverDigest: null },
       duplicate: false,
     };
   });
@@ -185,7 +185,7 @@ export const fixtureSource: DataSource & { sampleDonations(): Map<string, Donati
     const stored = all.find((candidate) => candidate.id === campaign.id);
     if (!stored) return;
     stored.reviewed = true;
-    stored.review = { ...checks, reviewedAt: Date.now(), stale: false };
+    stored.review = { ...checks, reviewedAt: Date.now(), stale: false, coverDigest: null };
   },
 
   async revokeApproval(_signer, campaign) {

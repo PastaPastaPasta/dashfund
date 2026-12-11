@@ -4,6 +4,7 @@ import { useToast } from './Toast';
 
 /** Copies `value` and says so in place: the label becomes "Copied" for a moment. */
 export function CopyButton({ value, children, copied = 'Copied', className = 'btn btn-secondary', icon = true }: { value: string; children: ReactNode; copied?: string; className?: string; icon?: boolean }) {
+  const empty = !value;
   const [done, setDone] = useState(false);
   const toast = useToast();
   useEffect(() => {
@@ -15,6 +16,7 @@ export function CopyButton({ value, children, copied = 'Copied', className = 'bt
     <button
       type="button"
       className={className}
+      disabled={empty}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(value);

@@ -72,10 +72,16 @@ try {
       .feePerKb(2000);
     for (const donation of state.donations) tx.to(donation.lock.address, donation.duffs + SHIELD_FEE_DUFFS + LOCK_FEE_DUFFS);
     tx.change(state.treasury.address).sign(key);
+    if (utxo.satoshis < need) throw new Error(`the funded output holds ${utxo.satoshis} duffs; ${need} are needed`);
     state.splitTxid = tx.id;
+    state.splitRawtx = tx.uncheckedSerialize();
     save();
-    await insight('/tx/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rawtx: tx.uncheckedSerialize() }) });
-    console.log(`split broadcast: ${tx.id}`);
+  }
+  // Recorded before sending so a crash cannot split twice; sent again here if it never arrived.
+  if (!(await fetch(`${INSIGHT_URL}/tx/${state.splitTxid}`)).ok) {
+    if (!state.splitRawtx) throw new Error(`the split ${state.splitTxid} is not on the network and was not kept; fund a new run`);
+    await insight('/tx/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rawtx: state.splitRawtx }) });
+    console.log(`split broadcast: ${state.splitTxid}`);
     await sleep(4000);
   }
 
@@ -106,13 +112,16 @@ try {
     if (donation.text) args.push('--text', donation.text);
     const { stdout } = await run(tool, args, { env: { ...process.env, DASHFUND_LOCK_KEY: privateKeyHex(donation.lock.wif) }, maxBuffer: 16 * 1024 * 1024 });
     const transition = StateTransition.fromHex(stdout.trim());
+    let landedEarlier = false;
     try {
       await sdk.stateTransitions.broadcastStateTransition(transition);
     } catch (error) {
       // A re-run after a lost response finds the asset lock used: the first send landed.
-      if (!/already|consumed|used/i.test(describeError(error))) throw error;
+      // This run's transition is a different one (fresh randomness), so there is nothing to wait for.
+      if (!/already (been )?(consumed|used|completely used)|AssetLock.*Consumed/i.test(describeError(error))) throw error;
+      landedEarlier = true;
     }
-    await sdk.stateTransitions.waitForAffectedState(transition);
+    if (!landedEarlier) await sdk.stateTransitions.waitForAffectedState(transition);
     donation.done = true;
     save();
     console.log(`sent ${donation.duffs / 1e8} DASH to ${donation.slug}${donation.text ? ` "${donation.text}"` : ''}`);

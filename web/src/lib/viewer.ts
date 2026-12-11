@@ -17,10 +17,17 @@ const listeners = new Set<() => void>();
 
 /** Loads the decryption module once. Everything else in this file needs it loaded. */
 export function loadViewer(): Promise<void> {
-  ready ??= init().then(() => {
-    loaded = true;
-    for (const listener of listeners) listener();
-  });
+  ready ??= init().then(
+    () => {
+      loaded = true;
+      for (const listener of listeners) listener();
+    },
+    (error: unknown) => {
+      // A failed download must not be remembered: the next caller tries again.
+      ready = null;
+      throw error;
+    },
+  );
   return ready;
 }
 

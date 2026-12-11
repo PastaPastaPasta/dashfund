@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { Icon } from './Icon';
 
 interface DialogProps {
@@ -7,15 +7,15 @@ interface DialogProps {
   title: string;
   subtitle?: ReactNode;
   children: ReactNode;
-  footer?: ReactNode;
   size?: 'md' | 'lg';
   /** Asked before closing while the person has unsaved input; return false to stay open. */
   confirmClose?: () => boolean;
 }
 
 /** A modal over the page. Closes on Escape, the close button, or a click outside. */
-export function Dialog({ open, onClose, title, subtitle, children, footer, size = 'md', confirmClose }: DialogProps) {
+export function Dialog({ open, onClose, title, subtitle, children, size = 'md', confirmClose }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   const requestClose = () => {
     if (confirmClose && !confirmClose()) return;
     onClose();
@@ -37,7 +37,7 @@ export function Dialog({ open, onClose, title, subtitle, children, footer, size 
       ref={ref}
       className="dialog"
       data-size={size}
-      aria-labelledby="dialog-title"
+      aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
         requestClose();
@@ -49,7 +49,7 @@ export function Dialog({ open, onClose, title, subtitle, children, footer, size 
       <div className="dialog-box">
         <header className="dialog-head">
           <div>
-            <h2 id="dialog-title">{title}</h2>
+            <h2 id={titleId}>{title}</h2>
             {subtitle ? <p className="dialog-sub">{subtitle}</p> : null}
           </div>
           <button type="button" className="icon-btn" onClick={requestClose} aria-label="Close">
@@ -57,7 +57,6 @@ export function Dialog({ open, onClose, title, subtitle, children, footer, size 
           </button>
         </header>
         <div className="dialog-body">{children}</div>
-        {footer ? <footer className="dialog-foot">{footer}</footer> : null}
       </div>
     </dialog>
   );

@@ -1,5 +1,6 @@
 import { CONTRACT_ID, CURATOR_ID, FIXTURE, NETWORK } from '@/config';
 import { fromHex, toHex } from '@/lib/bytes';
+import { isWebp } from '@/lib/image';
 import type { CampaignList } from './source';
 import type { Campaign } from './types';
 
@@ -57,13 +58,37 @@ export function rememberList(list: CampaignList): void {
   }
 }
 
+/**
+ * The list as it was when the site was published (`snapshot.json`, written by
+ * `scripts/snapshot.mjs`): what a first visit shows while the network is asked. Totals are
+ * never taken from it; those are always counted here.
+ */
+export async function fetchSnapshot(): Promise<CampaignList | undefined> {
+  if (FIXTURE) return undefined;
+  try {
+    const response = await fetch(`${import.meta.env.BASE_URL}snapshot.json`);
+    if (!response.ok) return undefined;
+    const snapshot = (await response.json()) as { key?: string; list?: string };
+    return snapshot.key === LIST_KEY && typeof snapshot.list === 'string' ? decodeList(snapshot.list) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const coverUrl = (ownerId: string, group: string, chunks: number) => `/cover/${NETWORK}/${ownerId}/${group}/${chunks}`;
 
+async function snapshotCover(group: string): Promise<Uint8Array | null> {
+  const response = await fetch(`${import.meta.env.BASE_URL}snapshot/${group}.webp`);
+  if (!response.ok || !response.headers.get('content-type')?.startsWith('image/webp')) return null;
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  return isWebp(bytes) ? bytes : null;
+}
+
 export async function recallCover(ownerId: string, group: string, chunks: number): Promise<Uint8Array | null> {
-  if (FIXTURE || typeof caches === 'undefined') return null;
+  if (FIXTURE) return null;
   try {
-    const hit = await (await caches.open(COVER_CACHE)).match(coverUrl(ownerId, group, chunks));
-    return hit ? new Uint8Array(await hit.arrayBuffer()) : null;
+    const hit = typeof caches === 'undefined' ? undefined : await (await caches.open(COVER_CACHE)).match(coverUrl(ownerId, group, chunks));
+    return hit ? new Uint8Array(await hit.arrayBuffer()) : await snapshotCover(group);
   } catch {
     return null;
   }

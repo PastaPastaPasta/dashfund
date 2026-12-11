@@ -69,6 +69,8 @@ export interface Review {
   reviewedAt: number | null;
   /** The approval no longer matches the fundraiser as it is now. */
   stale: boolean;
+  /** SHA-256 (hex) of the cover picture the reviewer saw. Another picture is not shown as reviewed. */
+  coverDigest: string | null;
 }
 
 export interface Donation {

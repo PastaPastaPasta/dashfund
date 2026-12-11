@@ -24,7 +24,7 @@ const campaign: Campaign = {
   createdAt: 1,
   updatedAt: null,
   reviewed: true,
-  review: { ownershipChecked: true, identityChecked: false, evidenceChecked: false, reviewedAt: 2, stale: false },
+  review: { ownershipChecked: true, identityChecked: false, evidenceChecked: false, reviewedAt: 2, stale: false, coverDigest: 'ab' },
   duplicate: false,
 };
 

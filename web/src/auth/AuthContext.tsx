@@ -40,13 +40,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!session?.expiresAt) return;
-    const remaining = session.expiresAt - Date.now();
-    if (remaining <= 0) {
-      signOut();
-      return;
-    }
-    const timer = setTimeout(signOut, Math.min(remaining, 2_000_000_000));
-    return () => clearTimeout(timer);
+    const expiresAt = session.expiresAt;
+    const check = () => {
+      if (expiresAt <= Date.now()) signOut();
+    };
+    check();
+    const timer = setInterval(check, 60_000);
+    return () => clearInterval(timer);
   }, [session, signOut]);
 
   useEffect(() => {

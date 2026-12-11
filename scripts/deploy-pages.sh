@@ -15,6 +15,13 @@ trap 'rm -rf "$work"' EXIT
   cd web
   DASHFUND_BASE="/${slug#*/}/" VITE_SOURCE_URL="https://github.com/$slug" pnpm exec vite build --outDir "$work/site" --emptyOutDir
 )
+port=4391
+(cd web && DASHFUND_BASE="/${slug#*/}/" exec pnpm exec vite preview --outDir "$work/site" --port "$port" --strictPort >/dev/null 2>&1) &
+preview=$!
+trap 'kill "$preview" 2>/dev/null || true; rm -rf "$work"' EXIT
+for _ in $(seq 50); do curl -fs "http://localhost:$port/${slug#*/}/" >/dev/null && break; sleep 0.2; done
+(cd web && DASHFUND_BASE="/${slug#*/}/" node scripts/snapshot.mjs "http://localhost:$port/${slug#*/}/" "$work/site") || echo "no snapshot: first visits wait for the network" >&2
+kill "$preview" 2>/dev/null || true
 cp "$work/site/index.html" "$work/site/404.html"
 touch "$work/site/.nojekyll"
 revision=$(git rev-parse --short HEAD)

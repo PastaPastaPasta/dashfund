@@ -3,7 +3,8 @@ import { CONTRACT_ID, CURATOR_ID, NETWORK, TESTNET } from '@/config';
 import { concatBytes, fromHex, toBytes, toHex } from '@/lib/bytes';
 import { isWebp, splitChunks } from '@/lib/image';
 import { settleSharedAddresses } from '@/lib/tally';
-import { decodeAddress, encodeAddress, loadViewer } from '@/lib/viewer';
+import { decodeAddress, encodeAddress, loadViewer, openView } from '@/lib/viewer';
+import { bytesDigest, campaignDigest } from './digest';
 import { NotConfiguredError, type CampaignList, type DataSource, type PoolNote, type Signer } from './source';
 import { decodeSpending, encodeSpending } from './spending';
 import { Written, withWritten, withWrittenApprovals, type ApprovalWrite } from './written';
@@ -56,10 +57,25 @@ function millis(value: unknown): number | null {
   return typeof value === 'bigint' || typeof value === 'number' ? Number(value) : null;
 }
 
+function hexOf(value: unknown): string | null {
+  const bytes = toBytes(value);
+  return bytes ? toHex(bytes) : null;
+}
+
 function text(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback;
 }
 
+/** A published key counts only when it is a real viewing key that reads this very address. */
+function usableKey(key: Uint8Array | null, address: string): Uint8Array | null {
+  if (key?.length !== 64) return null;
+  const opened = openView(key, address);
+  if ('error' in opened) return null;
+  opened.view.free();
+  return key;
+}
+
+/** Needs the viewer loaded: it encodes the address and checks the key against it. */
 export function decodeCampaign(document: PlatformDocument): Campaign | null {
   const object = document.toObject() as Record<string, unknown>;
   const address = toBytes(object.address);
@@ -88,7 +104,7 @@ export function decodeCampaign(document: PlatformDocument): Campaign | null {
     location: text(object.location) || null,
     address: addressText,
     addressHex: toHex(address),
-    viewingKey: viewingKey?.length === 64 ? viewingKey : null,
+    viewingKey: usableKey(viewingKey, addressText),
     goal: object.goal == null ? null : BigInt(object.goal as bigint | number),
     link: text(object.link) || null,
     spending: decodeSpending(object.spending),
@@ -106,6 +122,9 @@ interface Approval {
   documentId: string;
   addressHex: string;
   revision: number;
+  /** What `campaignDigest` gave for the content that was reviewed; null on approvals made before digests. */
+  digest: string | null;
+  coverDigest: string | null;
   ownershipChecked: boolean;
   identityChecked: boolean;
   evidenceChecked: boolean;
@@ -144,6 +163,8 @@ async function approvalsOf(sdk: Sdk, curatorId: string): Promise<Map<string, App
       documentId: document.id.toBase58(),
       addressHex: toHex(address),
       revision: Number(object.revision ?? 0),
+      digest: hexOf(object.digest),
+      coverDigest: hexOf(object.coverDigest),
       ownershipChecked: object.ownershipChecked === true,
       identityChecked: object.identityChecked === true,
       evidenceChecked: object.evidenceChecked === true,
@@ -159,13 +180,14 @@ function applyApproval(campaign: Campaign, approval: Approval | undefined): Camp
     campaign.review = null;
     return campaign;
   }
-  const current = approval.addressHex === campaign.addressHex && approval.revision === campaign.revision;
+  const current = approval.addressHex === campaign.addressHex && approval.revision === campaign.revision && approval.digest === campaignDigest(campaign);
   const review: Review = {
     ownershipChecked: approval.ownershipChecked,
     identityChecked: approval.identityChecked,
     evidenceChecked: approval.evidenceChecked,
     reviewedAt: approval.createdAt,
     stale: !current,
+    coverDigest: approval.coverDigest,
   };
   campaign.reviewed = current;
   campaign.review = review;
@@ -186,7 +208,7 @@ async function newest(sdk: Sdk, max: number): Promise<Campaign[]> {
 }
 
 async function signing(signer: Signer) {
-  const { sdk, module } = await connect();
+  const [{ sdk, module }] = await Promise.all([connect(), loadViewer()]);
   const identity = await sdk.identities.fetch(signer.identityId);
   if (!identity) throw new Error('Your identity could not be found on Dash Platform.');
   const identityKey = identity.getPublicKeyById(signer.keyId);
@@ -224,7 +246,7 @@ export function draftProperties(draft: CampaignDraft): Record<string, unknown> {
   if (draft.viewingKey) data.viewingKey = draft.viewingKey;
   if (draft.goal != null && draft.goal > 0n) data.goal = draft.goal;
   if (draft.location.trim()) data.location = draft.location.trim();
-  if (draft.link.trim()) data.link = draft.link.trim();
+  if (draft.link.trim()) data.link = new URL(draft.link.trim()).href;
   const spending = encodeSpending(draft.spending);
   if (spending) data.spending = spending;
   if (draft.cover) {
@@ -247,7 +269,7 @@ export const platformSource: DataSource = {
       campaigns = fetched.filter((campaign): campaign is Campaign => campaign !== null).map((campaign) => applyApproval(campaign, approvals.get(campaign.idHex)));
       if (linkedId && !campaigns.some((campaign) => campaign.id === linkedId)) {
         const linked = await fetchCampaign(sdk, linkedId).catch(() => null);
-        if (linked) campaigns.push(applyApproval(linked, undefined));
+        if (linked) campaigns.push(applyApproval(linked, approvals.get(linked.idHex)));
       }
     } else {
       campaigns = await newest(sdk, PAGE);
@@ -267,7 +289,7 @@ export const platformSource: DataSource = {
     ]);
     const read = documents.map(decodeCampaign).filter((campaign): campaign is Campaign => campaign !== null);
     const campaigns = withWritten(read, writtenCampaigns, (campaign) => campaign.ownerId === ownerId);
-    return approvals ? campaigns.map((campaign) => applyApproval(campaign, approvals.get(campaign.idHex))) : campaigns;
+    return settleSharedAddresses(approvals ? campaigns.map((campaign) => applyApproval(campaign, approvals.get(campaign.idHex))) : campaigns);
   },
 
   async listAllCampaigns() {
@@ -374,19 +396,26 @@ export const platformSource: DataSource = {
         identityKey,
         signer: identitySigner,
       });
+      writtenApprovals.set(`${signer.identityId}:${campaign.idHex}`, { removed: existing.documentId });
     }
     const address = fromHex(campaign.addressHex);
+    const digest = campaignDigest(campaign);
+    const picture = campaign.cover ? await platformSource.cover(campaign.ownerId, campaign.cover.group, campaign.cover.chunks) : null;
+    if (campaign.cover && !picture) throw new Error('The picture could not be read, so it cannot be reviewed. Try again in a moment.');
+    const coverDigest = picture ? bytesDigest(picture) : null;
     const document = documentOf(module, 'approval', signer.identityId, {
       campaignId: bs58.decode(campaign.id),
       address,
       revision: BigInt(campaign.revision),
+      digest: fromHex(digest),
+      ...(coverDigest ? { coverDigest: fromHex(coverDigest) } : {}),
       ownershipChecked: checks.ownershipChecked,
       identityChecked: checks.identityChecked,
       evidenceChecked: checks.evidenceChecked,
     });
     const created = await sdk.documents.create({ document, identityKey, signer: identitySigner });
     writtenApprovals.set(`${signer.identityId}:${campaign.idHex}`, {
-      approval: { documentId: created.id.toBase58(), addressHex: campaign.addressHex, revision: campaign.revision, ...checks, createdAt: Date.now() },
+      approval: { documentId: created.id.toBase58(), addressHex: campaign.addressHex, revision: campaign.revision, digest, coverDigest, ...checks, createdAt: Date.now() },
     });
   },
 

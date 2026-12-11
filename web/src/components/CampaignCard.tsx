@@ -9,7 +9,7 @@ import { Icon } from './Icon';
 
 /** What a fundraiser has raised, in the footprint it will keep once the number arrives. */
 export function CardTally({ campaign }: { campaign: Campaign }) {
-  const tally = useTally(campaign.id);
+  const tally = useTally(campaign);
   if (tally.status === 'unverified') {
     return (
       <div className="card-tally">
@@ -42,7 +42,7 @@ export function CardTally({ campaign }: { campaign: Campaign }) {
 
 export function CampaignCard({ campaign }: { campaign: Campaign }) {
   const organizer = useOrganizer(campaign.ownerId);
-  const tally = useTally(campaign.id);
+  const tally = useTally(campaign);
   return (
     <Link className="ccard" to={`/f/${campaign.id}`}>
       <div className="ccard-media">
