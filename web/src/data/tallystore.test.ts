@@ -506,6 +506,16 @@ describe('TallyStore', () => {
       expect(total(later, 'a')).toBe(6n);
     });
 
+    it('stores what a chunk read ahead showed of the pool even when it answers after its pass failed', async () => {
+      const pool = twelve();
+      pool.short.add(4n);
+      pool.wait = (position) => (position === 8n ? 20 : 0);
+      await settle(publishedTo(new TallyStore(pool.deps())), [campaign('a', 1)]);
+      expect(decodeCache(pool.stored.get('tallies')!).size).toBe(4n);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(decodeCache(pool.stored.get('tallies')!).size).toBe(12n);
+    });
+
     it('does not take an empty answer at a chunk boundary as a sign the pool reaches it', async () => {
       const pool = new Pool();
       pool.filler(7);

@@ -436,10 +436,14 @@ export class TallyStore<V extends View = View> {
 
   private fetch(position: bigint): Promise<ScanNote[]> {
     const notes = this.deps.notes(position);
-    // A chunk read ahead may never be waited for: what it shows of the pool's size still counts, and its failure must not go unhandled.
+    // A chunk read ahead may never be waited for, or may answer after its pass has failed: what it shows of
+    // the pool's size is still kept for later visits, and its failure must not go unhandled.
     notes.then(
       (read) => {
-        if (read.length > 0) this.observe(position + BigInt(read.length));
+        const end = position + BigInt(read.length);
+        if (read.length === 0 || end <= this.observed) return;
+        this.observe(end);
+        if (!this.running) this.save();
       },
       () => undefined,
     );
