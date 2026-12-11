@@ -29,7 +29,8 @@ export function Explore() {
   const search = params.get('q') ?? '';
 
   const set = (name: string, value: string) => {
-    const next = new URLSearchParams(params);
+    // Read from the address bar, not this render: two changes in a row must both stick.
+    const next = new URLSearchParams(location.search);
     if (value) next.set(name, value);
     else next.delete(name);
     setParams(next, { replace: true });
