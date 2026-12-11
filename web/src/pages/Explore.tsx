@@ -101,7 +101,9 @@ export function Explore() {
         </label>
       </div>
 
-      <CountNote tallies={listedTallies} list={query} one={false} counted="Counted in your browser from the fundraisers’ public viewing keys. Anyone can count them again." compact />
+      {query.isError && !query.data ? null : (
+        <CountNote tallies={listedTallies} list={query} one={false} counted="Counted in your browser from the fundraisers’ public viewing keys. Anyone can count them again." compact />
+      )}
 
       {query.isError && !query.data ? (
         <div className="empty">
