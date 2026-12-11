@@ -49,10 +49,11 @@ cat "${work}/pages/$file"
   const ours = (text) => writeFileSync(join(work, 'site', 'snapshot.json'), text);
   let sha = SHA;
   let cwd;
+  let fetched;
   const run = (...args) => {
     const output = join(work, 'output');
     rmSync(output, { force: true });
-    const result = spawnSync('bash', [script, ...args], { cwd, env: { ...process.env, PATH: `${join(work, 'bin')}:${process.env.PATH}`, GITHUB_REPOSITORY: 'owner/site', GITHUB_SHA: sha, GITHUB_OUTPUT: output }, encoding: 'utf8' });
+    const result = spawnSync('bash', [script, ...args], { cwd, env: { ...process.env, PATH: `${join(work, 'bin')}:${process.env.PATH}`, GITHUB_REPOSITORY: 'owner/site', GITHUB_SHA: sha, GITHUB_OUTPUT: output, ...(fetched ? { PAGES_CHECKOUT: fetched } : {}) }, encoding: 'utf8' });
     expect(result.status, result.stderr).toBe(0);
     let decision = null;
     try {
@@ -82,6 +83,31 @@ cat "${work}/pages/$file"
     expect(decide()).toBe('publish=false');
     page('snapshot.json', snapshot(2048, { a: [2048] }, 10));
     expect(run('--coverage').stdout).toBe('2048');
+  });
+
+  it('reads the site from the revision a checkout fetched, whatever gh and the web answer', () => {
+    writeFileSync(join(work, 'down'), '');
+    fetched = join(work, 'fetched');
+    mkdirSync(fetched);
+    const git = (args, input) => {
+      const result = spawnSync('git', args, { cwd: fetched, input, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.org', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.org' } });
+      expect(result.status, result.stderr).toBe(0);
+      return result.stdout.trim();
+    };
+    try {
+      git(['init', '-q']);
+      expect(decide()).toBe('publish=true');
+      const version = git(['hash-object', '-w', '--stdin'], JSON.stringify({ commit: SHA }));
+      const totals = git(['hash-object', '-w', '--stdin'], snapshot(2048, { a: [2048] }, 10));
+      const tree = git(['mktree'], `100644 blob ${version}\tversion.json\n100644 blob ${totals}\tsnapshot.json\n`);
+      writeFileSync(join(fetched, '.git', 'FETCH_HEAD'), `${git(['commit-tree', tree, '-m', 'site'])}\t\tbranch 'gh-pages' of site\n`);
+      expect(decide()).toBe('publish=false');
+      expect(run('--coverage').stdout).toBe('2048');
+      ours(snapshot(2048, { a: [2048] }, 20));
+      expect(decide()).toBe('publish=true');
+    } finally {
+      fetched = undefined;
+    }
   });
 
   it('does not put an earlier commit over a later one that is published', () => {

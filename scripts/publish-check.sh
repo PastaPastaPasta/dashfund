@@ -5,13 +5,18 @@
 # later. Writes publish=true or publish=false to $GITHUB_OUTPUT, and a notice saying why not.
 #   publish-check.sh --coverage   prints how far the published totals are complete, or nothing.
 # Totals are complete up to the least `through` of their counts, or their `size` when they hold none.
-# The branch is read with gh, and from raw.githubusercontent.com when gh is missing or cannot read it.
+# The branch is read from the checkout $PAGES_CHECKOUT fetched it into, when that is set; otherwise
+# with gh, and from raw.githubusercontent.com when gh is missing or cannot read it.
 # In a checkout that has the published commit, a build of one of its ancestors may not replace it.
 set -euo pipefail
 
 # Prints the published file. Returns 2 when there is none, 1 when it could not be read.
 published() {
   local error file status=1
+  if [ -n "${PAGES_CHECKOUT:-}" ]; then
+    git -C "$PAGES_CHECKOUT" show "FETCH_HEAD:$1" 2> /dev/null || return 2
+    return 0
+  fi
   error=$(mktemp)
   if command -v gh > /dev/null && file=$(gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/$1?ref=gh-pages" 2> "$error"); then
     status=0

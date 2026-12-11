@@ -12,6 +12,19 @@ export GITHUB_REPOSITORY=$slug
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+# The site as it is now, read with the credentials that will publish. The build is compared with
+# this revision, and the push is refused if someone published another since.
+export PAGES_CHECKOUT="$work/pages"
+git init -q "$PAGES_CHECKOUT"
+compared=
+if git ls-remote --exit-code "$url" refs/heads/gh-pages > /dev/null; then
+  git -C "$PAGES_CHECKOUT" fetch -q --depth 1 "$url" gh-pages
+  compared=$(git -C "$PAGES_CHECKOUT" rev-parse FETCH_HEAD)
+elif [ $? != 2 ]; then
+  echo "could not read the gh-pages branch of $url" >&2
+  exit 1
+fi
+
 ./scripts/build-wasm.sh >/dev/null
 (
   cd web
@@ -31,8 +44,6 @@ cp "$work/site/index.html" "$work/site/404.html"
 touch "$work/site/.nojekyll"
 jq -n --arg commit "$(git rev-parse HEAD)" '{commit: $commit}' > "$work/site/version.json"
 revision=$(git rev-parse --short HEAD)
-# The site as it was when it was compared: the push is refused if someone published since.
-compared=$(git ls-remote "$url" refs/heads/gh-pages | cut -f1)
 GITHUB_SHA=$(git rev-parse HEAD) GITHUB_OUTPUT="$work/check" ./scripts/publish-check.sh "$work/site"
 if ! grep -qx 'publish=true' "$work/check"; then
   echo "not publishing $revision" >&2
