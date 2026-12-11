@@ -1,0 +1,65 @@
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { homedir } from 'node:os';
+import { EvoSDK, IdentitySigner } from '@dashevo/evo-sdk';
+
+export const NETWORK = process.env.NETWORK ?? 'testnet';
+if (!['testnet', 'mainnet'].includes(NETWORK)) throw new Error(`NETWORK must be testnet or mainnet, got ${NETWORK}`);
+
+export const INSIGHT_URL = (process.env.INSIGHT_URL ?? {
+  testnet: 'https://insight.testnet.networks.dash.org/insight-api',
+  mainnet: 'https://insight.dash.org/insight-api',
+}[NETWORK]).replace(/\/$/, '');
+
+export const STATE_DIR = process.env.DASHFUND_STATE_DIR ?? `${homedir()}/.local/share/dashfund`;
+
+export function statePath(name) {
+  return `${STATE_DIR}/${NETWORK}-${name}.json`;
+}
+
+export function readState(name) {
+  const path = statePath(name);
+  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
+}
+
+export function writeState(name, value) {
+  const path = statePath(name);
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+  return path;
+}
+
+export async function connect() {
+  const sdk = NETWORK === 'mainnet' ? EvoSDK.mainnetTrusted() : EvoSDK.testnetTrusted();
+  await sdk.connect();
+  return sdk;
+}
+
+export async function signerFor(sdk, identityFile, keyId) {
+  const identity = await sdk.identities.fetch(identityFile.identityId);
+  if (!identity) throw new Error(`identity ${identityFile.identityId} not found on ${NETWORK}`);
+  const key = identityFile.keys.find((candidate) => candidate.id === keyId);
+  if (!key) throw new Error(`identity file has no key ${keyId}`);
+  const identityKey = identity.getPublicKeyById(keyId);
+  if (!identityKey) throw new Error(`identity ${identityFile.identityId} has no key ${keyId}`);
+  const signer = new IdentitySigner();
+  signer.addKeyFromWif(key.wif);
+  return { identity, identityKey, signer };
+}
+
+export function arg(name) {
+  const index = process.argv.indexOf(name);
+  return index > -1 ? process.argv[index + 1] : undefined;
+}
+
+export function describeError(error) {
+  const parts = [];
+  for (const field of ['message', 'name', 'code']) if (error?.[field] !== undefined) parts.push(`${field}=${error[field]}`);
+  try { parts.push(`json=${JSON.stringify(error)}`); } catch {}
+  return (parts.join(' | ') || String(error)).replace(/\b[c9XY7][1-9A-HJ-NP-Za-km-z]{50,51}\b/g, '<redacted-key>');
+}
+
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export const hex = (bytes) => Buffer.from(bytes).toString('hex');
+export const unhex = (text) => Uint8Array.from(Buffer.from(text, 'hex'));

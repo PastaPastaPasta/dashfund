@@ -1,7 +1,7 @@
 use js_sys::Uint8Array;
 use wasm_bindgen::prelude::*;
 
-use crate::address::{encode_address, Network, ShieldedAddress};
+use crate::address::{encode_address, Network, ShieldedAddress, ORCHARD_ADDRESS_SIZE};
 use crate::memo::Memo;
 use crate::message::MessageBox;
 use crate::view::{incoming_viewing_key_from_bytes, CampaignView};
@@ -14,6 +14,25 @@ fn js_error(error: impl std::fmt::Display) -> JsError {
 pub fn is_shielded_address(text: &str, testnet: bool) -> bool {
     let expected = if testnet { Network::Testnet } else { Network::Mainnet };
     ShieldedAddress::parse(text).is_ok_and(|address| address.network == expected)
+}
+
+#[wasm_bindgen(js_name = "addressToBytes")]
+pub fn address_to_bytes(text: &str) -> Result<Uint8Array, JsError> {
+    let address = ShieldedAddress::parse(text).map_err(js_error)?;
+    Ok(Uint8Array::from(
+        address.address.to_raw_address_bytes().as_slice(),
+    ))
+}
+
+#[wasm_bindgen(js_name = "addressFromBytes")]
+pub fn address_from_bytes(raw: &[u8], testnet: bool) -> Result<String, JsError> {
+    let raw: &[u8; ORCHARD_ADDRESS_SIZE] = raw
+        .try_into()
+        .map_err(|_| js_error(crate::Error::InvalidAddress))?;
+    let address = Option::from(orchard::Address::from_raw_address_bytes(raw))
+        .ok_or_else(|| js_error(crate::Error::InvalidAddress))?;
+    let network = if testnet { Network::Testnet } else { Network::Mainnet };
+    Ok(encode_address(network, &address))
 }
 
 #[wasm_bindgen(js_name = "toIncomingViewingKey")]

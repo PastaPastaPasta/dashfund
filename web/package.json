@@ -7,6 +7,8 @@
     "wasm": "../scripts/build-wasm.sh"
   },
   "dependencies": {
-    "@dashevo/evo-sdk": "5.1.1"
+    "@dashevo/dashcore-lib": "^0.25.0",
+    "@dashevo/evo-sdk": "5.1.1",
+    "bs58": "^6.0.0"
   }
 }
