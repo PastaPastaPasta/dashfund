@@ -306,20 +306,22 @@ function ReportDialog({ campaign, open, onClose }: { campaign: Campaign; open: b
 function FundraiserSkeleton() {
   return (
     <div className="container page fpage" aria-busy="true">
-      <div className="fmain">
+      <div className="fhead">
         <div className="fchips"><span className="chip skeleton">Category</span></div>
         <h1 className="ftitle"><span className="skeleton">A fundraiser title that is loading right now</span></h1>
         <div className="fcover"><div className="cover skeleton" /></div>
-        <div className="story">
-          <p><span className="skeleton">A line of the story that is still loading from Dash Platform and will be here shortly.</span></p>
-          <p><span className="skeleton">Another line of the story that is still loading from Dash Platform.</span></p>
-        </div>
       </div>
       <aside className="fside panel">
         <div className="fside-amount"><p className="fside-total"><span className="skeleton">0.0000 DASH</span></p><p><span className="skeleton">raised of 100 DASH goal</span></p></div>
         <div className="progress" data-size="lg"><span style={{ width: 0 }} /></div>
         <button type="button" className="btn btn-lg btn-block" disabled>Donate privately</button>
       </aside>
+      <div className="fbody">
+        <div className="story">
+          <p><span className="skeleton">A line of the story that is still loading from Dash Platform and will be here shortly.</span></p>
+          <p><span className="skeleton">Another line of the story that is still loading from Dash Platform.</span></p>
+        </div>
+      </div>
     </div>
   );
 }
@@ -380,7 +382,7 @@ export function Fundraiser() {
 
   return (
     <div className="container page fpage">
-      <div className="fmain">
+      <div className="fhead">
         <div className="fchips">
           <Link className="chip" to={`/explore?category=${campaign.category}`}>{CATEGORY_LABEL[campaign.category]}</Link>
           <ReviewChip campaign={campaign} />
@@ -417,7 +419,11 @@ export function Fundraiser() {
         {link ? (
           <a className="chip chip-link" href={link.href} rel="noopener noreferrer nofollow" target="_blank"><Icon name="link" />{link.hostname.replace(/^www\./, '')}<Icon name="external" /></a>
         ) : null}
+      </div>
 
+      <Sidebar campaign={campaign} tally={tally} onDonate={() => setDonating(true)} onShare={share} />
+
+      <div className="fbody">
         <section className="fblock">
           <h2>About this fundraiser</h2>
           <Story text={campaign.story} />
@@ -434,8 +440,6 @@ export function Fundraiser() {
           <button type="button" className="link-btn" onClick={() => setReporting(true)}><Icon name="flag" size={15} />Report this fundraiser</button>
         </p>
       </div>
-
-      <Sidebar campaign={campaign} tally={tally} onDonate={() => setDonating(true)} onShare={share} />
 
       <div className="fsticky">
         <div>
