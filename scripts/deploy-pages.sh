@@ -31,6 +31,8 @@ cp "$work/site/index.html" "$work/site/404.html"
 touch "$work/site/.nojekyll"
 jq -n --arg commit "$(git rev-parse HEAD)" '{commit: $commit}' > "$work/site/version.json"
 revision=$(git rev-parse --short HEAD)
+# The site as it was when it was compared: the push is refused if someone published since.
+compared=$(git ls-remote "$url" refs/heads/gh-pages | cut -f1)
 GITHUB_SHA=$(git rev-parse HEAD) GITHUB_OUTPUT="$work/check" ./scripts/publish-check.sh "$work/site"
 if ! grep -qx 'publish=true' "$work/check"; then
   echo "not publishing $revision" >&2
@@ -39,5 +41,5 @@ fi
 git -C "$work/site" init -q -b gh-pages
 git -C "$work/site" add --all
 git -C "$work/site" commit -q -m "deploy: $revision"
-git -C "$work/site" push -f "$url" gh-pages
+git -C "$work/site" push --force-with-lease="gh-pages:$compared" "$url" gh-pages
 echo "published $revision to https://${slug%%/*}.github.io/${slug#*/}/"

@@ -41,6 +41,7 @@ async function countedTotals(page) {
       return { key, tallies: localStorage.getItem(key), wanted };
     });
   let takenAt = null;
+  let taken = null;
   let datesBy = null;
   let behind = null;
   for (const deadline = Date.now() + 270_000; Date.now() < deadline; await page.waitForTimeout(500)) {
@@ -48,10 +49,11 @@ async function countedTotals(page) {
     const { state, coverage } = found ? settled(found.tallies, found.wanted, minimum) : { state: 'counting' };
     behind = state === 'behind' ? coverage : null;
     if (state === 'counting' || state === 'behind') {
-      takenAt = null;
+      taken = null;
       continue;
     }
-    takenAt ??= Date.now();
+    if (coverage !== taken) takenAt = Date.now();
+    taken = coverage;
     // Dates come from a public explorer a moment after the count; a donation it cannot date is shown without one.
     datesBy ??= Date.now() + 30_000;
     if (state === 'done' || Date.now() >= datesBy) return { key: found.key, tallies: found.tallies, takenAt, coverage };

@@ -5,23 +5,27 @@
 # later. Writes publish=true or publish=false to $GITHUB_OUTPUT, and a notice saying why not.
 #   publish-check.sh --coverage   prints how far the published totals are complete, or nothing.
 # Totals are complete up to the least `through` of their counts, or their `size` when they hold none.
-# The branch is read with gh, or without it from raw.githubusercontent.com.
+# The branch is read with gh, and from raw.githubusercontent.com when gh is missing or cannot read it.
+# In a checkout that has the published commit, a build of one of its ancestors may not replace it.
 set -euo pipefail
 
 # Prints the published file. Returns 2 when there is none, 1 when it could not be read.
 published() {
-  local error status=1
+  local error file status=1
   error=$(mktemp)
-  if command -v gh > /dev/null; then
-    gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/$1?ref=gh-pages" 2> "$error" && status=0
+  if command -v gh > /dev/null && file=$(gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/$1?ref=gh-pages" 2> "$error"); then
+    status=0
+  elif grep -Fq '(HTTP 404)' "$error"; then
+    status=2
+  elif file=$(curl -fsSL --max-time 30 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/gh-pages/$1" 2> "$error"); then
+    status=0
+  elif grep -Fq 'error: 404' "$error"; then
+    status=2
   else
-    curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/gh-pages/$1" 2> "$error" && status=0
-  fi
-  if [ "$status" != 0 ]; then
-    grep -Eq '\(HTTP 404\)|error: 404' "$error" && status=2
-    [ "$status" = 2 ] || cat "$error" >&2
+    cat "$error" >&2
   fi
   rm -f "$error"
+  [ "$status" != 0 ] || printf '%s\n' "$file"
   return "$status"
 }
 # How far a snapshot's totals are complete and when they were taken, or nothing when it has none.
@@ -49,8 +53,13 @@ elif [ "$status" != 0 ]; then
   skip "the published version.json could not be read, so this build could not be compared with the site."
   exit 0
 fi
-if [ "$(jq -r '.commit // empty' <<< "$version" 2> /dev/null || true)" != "$GITHUB_SHA" ]; then
-  publish
+theirs=$(jq -r '.commit // empty' <<< "$version" 2> /dev/null || true)
+if [ "$theirs" != "$GITHUB_SHA" ]; then
+  if [[ $theirs =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$GITHUB_SHA" "$theirs" 2> /dev/null; then
+    skip "the site already carries $theirs, which is later than $GITHUB_SHA."
+  else
+    publish
+  fi
   exit 0
 fi
 

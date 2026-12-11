@@ -22,6 +22,7 @@ describe('publish-check.sh', () => {
       join(work, 'bin', 'gh'),
       `#!/usr/bin/env bash
 [ -e "${work}/down" ] && { echo "gh: Server Error (HTTP 502)" >&2; exit 1; }
+[ -e "${work}/signed-out" ] && { echo "gh: To get started with GitHub CLI, please run: gh auth login" >&2; exit 4; }
 file=\${4#repos/*/contents/}
 file=\${file%%\\?*}
 [ -f "${work}/pages/$file" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
@@ -29,15 +30,29 @@ cat "${work}/pages/$file"
 `,
     );
     chmodSync(join(work, 'bin', 'gh'), 0o755);
+    // The same branch as raw.githubusercontent.com serves it.
+    writeFileSync(
+      join(work, 'bin', 'curl'),
+      `#!/usr/bin/env bash
+[ -e "${work}/down" ] && { echo "curl: (22) The requested URL returned error: 502" >&2; exit 22; }
+file=\${@: -1}
+file=\${file##*/gh-pages/}
+[ -f "${work}/pages/$file" ] || { echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; }
+cat "${work}/pages/$file"
+`,
+    );
+    chmodSync(join(work, 'bin', 'curl'), 0o755);
   });
   afterEach(() => rmSync(work, { recursive: true, force: true }));
 
   const page = (name, text) => writeFileSync(join(work, 'pages', name), text);
   const ours = (text) => writeFileSync(join(work, 'site', 'snapshot.json'), text);
+  let sha = SHA;
+  let cwd;
   const run = (...args) => {
     const output = join(work, 'output');
     rmSync(output, { force: true });
-    const result = spawnSync('bash', [script, ...args], { env: { ...process.env, PATH: `${join(work, 'bin')}:${process.env.PATH}`, GITHUB_REPOSITORY: 'owner/site', GITHUB_SHA: SHA, GITHUB_OUTPUT: output }, encoding: 'utf8' });
+    const result = spawnSync('bash', [script, ...args], { cwd, env: { ...process.env, PATH: `${join(work, 'bin')}:${process.env.PATH}`, GITHUB_REPOSITORY: 'owner/site', GITHUB_SHA: sha, GITHUB_OUTPUT: output }, encoding: 'utf8' });
     expect(result.status, result.stderr).toBe(0);
     let decision = null;
     try {
@@ -58,6 +73,40 @@ cat "${work}/pages/$file"
   it('does not publish when the site cannot be read', () => {
     writeFileSync(join(work, 'down'), '');
     expect(decide()).toBe('publish=false');
+  });
+
+  it('reads the site without gh when gh is not signed in', () => {
+    writeFileSync(join(work, 'signed-out'), '');
+    expect(decide()).toBe('publish=true');
+    page('version.json', JSON.stringify({ commit: SHA }));
+    expect(decide()).toBe('publish=false');
+    page('snapshot.json', snapshot(2048, { a: [2048] }, 10));
+    expect(run('--coverage').stdout).toBe('2048');
+  });
+
+  it('does not put an earlier commit over a later one that is published', () => {
+    cwd = join(work, 'repo');
+    mkdirSync(cwd);
+    const git = (...args) => {
+      const result = spawnSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.org', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.org' } });
+      expect(result.status, result.stderr).toBe(0);
+      return result.stdout.trim();
+    };
+    git('init', '-q');
+    const tree = git('hash-object', '-t', 'tree', '-w', '/dev/null');
+    const earlier = git('commit-tree', tree, '-m', 'earlier');
+    const later = git('commit-tree', tree, '-p', earlier, '-m', 'later');
+    try {
+      page('version.json', JSON.stringify({ commit: later }));
+      sha = earlier;
+      expect(decide()).toBe('publish=false');
+      page('version.json', JSON.stringify({ commit: earlier }));
+      sha = later;
+      expect(decide()).toBe('publish=true');
+    } finally {
+      sha = SHA;
+      cwd = undefined;
+    }
   });
 
   it('publishes another build of the same commit only with later totals complete over at least as much of the pool', () => {
