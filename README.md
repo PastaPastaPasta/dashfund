@@ -68,7 +68,8 @@ pnpm e2e           # browser tests against the sample-data build, desktop and ph
 ## How the page stays fast without a server
 
 - Donations are counted on worker threads, one pass of the pool for every fundraiser on
-  screen, and a later visit resumes where the last one stopped.
+  screen. Each fundraiser's count is stored with how far into the pool it reaches, so a later
+  visit, or another tab, resumes it from there and never stores a shorter count over it.
 - The last list of fundraisers and their pictures are remembered in the browser, so a return
   visit shows them at once. Paying waits until the fundraiser has been read again.
 - What the browser just wrote is kept for two minutes, so a node that is one block behind

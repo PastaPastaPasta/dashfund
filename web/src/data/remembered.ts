@@ -7,7 +7,7 @@ import type { Published } from './tallystore';
 import type { Campaign } from './types';
 
 const LIST_KEY = `dashfund:${NETWORK}:${CONTRACT_ID ?? 'none'}:${CURATOR_ID ?? 'open'}:list:v1`;
-export const TALLIES_KEY = `dashfund:${NETWORK}:${CONTRACT_ID ?? 'none'}:tallies:v2`;
+export const TALLIES_KEY = `dashfund:${NETWORK}:${CONTRACT_ID ?? 'none'}:tallies:v3`;
 const COVER_CACHE = 'dashfund-covers-v1';
 
 type Stored = Omit<Campaign, 'viewingKey' | 'goal' | 'spending'> & { viewingKey: string | null; goal: string | null; spending: { label: string; credits: string }[] };

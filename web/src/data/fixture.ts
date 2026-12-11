@@ -152,9 +152,9 @@ const rehearsal: Rehearsal = {
       if (index === 4) list = list.slice(1);
       // A donation the count will not find: the published figures are not taken on trust.
       if (index === 1) list = [{ position: 9050n, credits: dash(5), text: null, commitment: 'ee'.repeat(32), at: NOW - 3 * HOUR }, ...list];
-      campaigns.set(idOf(index), { fingerprint: `${sample.address}:${sample.viewingKey}`, donations: list });
+      campaigns.set(idOf(index), { fingerprint: `${sample.address}:${sample.viewingKey}`, through: BigInt(POOL_SIZE - 40), donations: list });
     });
-    const tallies = encodeCache({ next: 8192n, size: BigInt(POOL_SIZE - 40), campaigns });
+    const tallies = encodeCache({ size: BigInt(POOL_SIZE - 40), campaigns });
     return encodeSnapshot({ listKey: '', list: null, talliesKey: TALLIES_KEY, tallies, takenAt: Date.now() - 2 * HOUR });
   },
 };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Donation } from '@/data/types';
-import { decodeCache, encodeCache, mergeDonations, raised, settleSharedAddresses } from './tally';
+import { coverage, decodeCache, encodeCache, mergeDonations, raised, settleSharedAddresses } from './tally';
 
 const gift = (position: number, credits: number, at: number | null = null): Donation => ({
   position: BigInt(position),
@@ -26,42 +26,32 @@ describe('donation bookkeeping', () => {
     const donations: Donation[] = [
       { position: 9007199254740993n, credits: 18446744073709551615n, text: 'héllo', commitment: 'ab'.repeat(32), at: 1_800_000_000_000 },
     ];
-    const cache = decodeCache(encodeCache({ next: 9007199254740992n, size: 9007199254740996n, campaigns: new Map([['a', { fingerprint: 'f', donations }]]) }));
-    expect(cache.next).toBe(9007199254740992n);
+    const cache = decodeCache(encodeCache({ size: 9007199254740996n, campaigns: new Map([['a', { fingerprint: 'f', through: 9007199254740995n, donations }]]) }));
     expect(cache.size).toBe(9007199254740996n);
-    expect(cache.campaigns.get('a')).toEqual({ fingerprint: 'f', donations });
-  });
-
-  it('reads a cache stored before it carried the pool size', () => {
-    const cache = decodeCache('{"next":"2048","campaigns":{}}');
-    expect(cache.next).toBe(2048n);
-    expect(cache.size).toBeNull();
+    expect(cache.campaigns.get('a')).toEqual({ fingerprint: 'f', through: 9007199254740995n, donations });
   });
 
   it('reads a damaged cache as empty rather than failing the page', () => {
-    const bad = [
-      null,
-      '',
-      '{',
-      '{"next":"x","campaigns":{}}',
-      '{"next":"1","campaigns":{"a":{"fingerprint":"f","donations":[{"position":"-1","credits":"1","commitment":"00"}]}}}',
-    ];
-    for (const text of bad) {
-      const cache = decodeCache(text);
-      expect(cache.size).toBeNull();
-      expect(cache.next).toBe(0n);
-      expect(cache.campaigns.size).toBe(0);
-    }
+    const bad = [null, '', '{', '{"size":"x","campaigns":{}}', '{"size":"4"}', '{"next":"2048","campaigns":{}}'];
+    for (const text of bad) expect(decodeCache(text)).toEqual({ size: 0n, campaigns: new Map() });
   });
 
-  it('reads a cache that contradicts itself as empty: one that ends before it resumes, or holds a donation beyond its end', () => {
-    const donation = '{"position":"6","credits":"1","commitment":"' + '0'.repeat(64) + '"}';
-    const contradictory = [
-      '{"next":"8","size":"4","campaigns":{}}',
-      `{"next":"4","size":"4","campaigns":{"a":{"fingerprint":"f","donations":[${donation}]}}}`,
-    ];
-    for (const text of contradictory) expect(decodeCache(text)).toEqual({ next: 0n, size: null, campaigns: new Map() });
-    expect(decodeCache(`{"next":"4","size":"7","campaigns":{"a":{"fingerprint":"f","donations":[${donation}]}}}`).campaigns.get('a')?.donations).toHaveLength(1);
+  it('drops only the counts that contradict themselves: a donation at or beyond its end, or an end beyond the pool', () => {
+    const row = (through: string, position: string) => ({ fingerprint: 'f', through, donations: [{ position, credits: '1', commitment: '0'.repeat(64) }] });
+    const text = JSON.stringify({
+      size: '8',
+      campaigns: { at: row('6', '6'), beyond: row('6', '7'), past: row('9', '1'), unended: { fingerprint: 'f', donations: [] }, broken: row('6', '-1'), kept: row('7', '6') },
+    });
+    const cache = decodeCache(text);
+    expect(cache.size).toBe(8n);
+    expect([...cache.campaigns.keys()]).toEqual(['kept']);
+    expect(cache.campaigns.get('kept')).toMatchObject({ through: 7n, donations: [{ position: 6n }] });
+  });
+
+  it('says how far every count in a cache is complete', () => {
+    const row = (through: bigint) => ({ fingerprint: 'f', through, donations: [] });
+    expect(coverage({ size: 2048n, campaigns: new Map() })).toBe(2048n);
+    expect(coverage({ size: 2048n, campaigns: new Map([['a', row(2048n)], ['b', row(2047n)]]) })).toBe(2047n);
   });
 
   it('lets one fundraiser per address keep the total: reviewed first, then the earliest', () => {
