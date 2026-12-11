@@ -1,7 +1,7 @@
 import { toHex } from '@/lib/bytes';
 import type { Found, ScanNote, ScanView } from '@/lib/scan';
-import { decodeCache, encodeCache, mergeDonations, type CachedTally } from '@/lib/tally';
-import type { Campaign, Donation, Tally } from './types';
+import { decodeCache, encodeCache, mergeDonations, type CachedTally, type TallyCache } from '@/lib/tally';
+import type { Campaign, Donation, Tally, TallyStatus } from './types';
 
 /** A fundraiser's opened viewing key. Freed when the store stops using it. */
 export interface View {
@@ -12,6 +12,33 @@ export interface Tracked<V extends View = View> extends ScanView {
   view: V;
   /** Notes `[0, reached)` of the pool have been tried against this view. */
   reached: bigint;
+  /** What those notes paid this fundraiser. */
+  found: Donation[];
+  /** True once `found` covers the pool as it was at the end of a count: here, or on an earlier visit. */
+  counted: boolean;
+  /** The site's published donations for this fundraiser, shown until it is counted here. */
+  published: Donation[] | null;
+}
+
+/** Totals the site published when it was built, with when they were taken. */
+export interface Published {
+  at: number;
+  tallies: TallyCache;
+}
+
+export interface TallyProgress {
+  /** A count is running. */
+  counting: boolean;
+  /** How far into the pool the slowest fundraiser has been counted. */
+  tried: number;
+  /** How many notes the pool holds, or null when nothing says yet. */
+  size: number | null;
+  /** False while `size` comes from an earlier visit or the published totals. */
+  exact: boolean;
+  /** When the published totals were taken, once they are known. */
+  publishedAt: number | null;
+  /** The last count failed; another starts after a short wait. */
+  failed: boolean;
 }
 
 /** What the store needs from outside: the pool, the decryption, and somewhere to keep its work. */
@@ -33,20 +60,29 @@ export interface TallyDeps<V extends View = View> {
   samples: (() => Map<string, Donation[]>) | null;
   /** How often the pool is read again while the page is visible; 0 turns that off. */
   refreshMs: number;
+  /** The first wait before a failed count is tried again; it doubles each time. 0 turns that off. */
+  retryMs: number;
 }
 
-const PENDING: Tally = { status: 'pending', donations: [] };
-const UNVERIFIED: Tally = { status: 'unverified', donations: [] };
+const PENDING: Tally = { status: 'pending', basis: 'none', donations: [] };
+const UNVERIFIED: Tally = { status: 'unverified', basis: 'none', donations: [] };
+/** Chunks requested beyond the one being read, when the pool is known to reach them. */
+const AHEAD = 2;
+const MAX_RETRY_MS = 30_000;
 
 /** True when the fundraiser published a viewing key that its total can be counted with. */
 export function countable(campaign: Pick<Campaign, 'viewingKey' | 'duplicate'>): boolean {
   return Boolean(campaign.viewingKey) && !campaign.duplicate;
 }
 
+const max = (a: bigint, b: bigint) => (a > b ? a : b);
+const fingerprintOf = (campaign: Campaign) => (countable(campaign) ? `${campaign.address}:${toHex(campaign.viewingKey!)}` : null);
+
 /**
  * Finds each fundraiser's donations by trying every note of the shielded pool against its
  * viewing key, in this browser. One pass serves every fundraiser on screen, and a later visit
- * resumes from where the last one stopped.
+ * resumes from where the last one stopped. Until a fundraiser has been counted here, it may
+ * show the totals the site published; those are never stored or mixed with what is counted.
  */
 export class TallyStore<V extends View = View> {
   private tallies = new Map<string, Tally>();
@@ -58,12 +94,21 @@ export class TallyStore<V extends View = View> {
   /** The pool position the stored donations are complete up to. */
   private cacheAt = 0n;
   private loaded = false;
+  private published: Published | null = null;
+  /** Fundraisers passed to `track` while the decryption module loads. */
+  private waiting = new Map<string, Campaign>();
+  /** The pool's size: counted here when `exact`, otherwise the best guess from what was stored or published. */
+  private size: bigint | null = null;
+  private exact = false;
   private running: Promise<void> | null = null;
   private queued: Promise<void> | null = null;
   /** Views replaced during a pass, freed once it ends: the pass may still be using them. */
   private retired: V[] = [];
   private dating: AbortController | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private failures = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private progressNow: TallyProgress = { counting: false, tried: 0, size: null, exact: false, publishedAt: null, failed: false };
 
   constructor(private readonly deps: TallyDeps<V>) {}
 
@@ -80,16 +125,39 @@ export class TallyStore<V extends View = View> {
     return this.tallies;
   }
 
+  progress = (): TallyProgress => this.progressNow;
+
   private set(id: string, tally: Tally): void {
     this.tallies = new Map(this.tallies).set(id, tally);
   }
 
+  private show(tracked: Tracked<V>, status: TallyStatus = this.get(tracked.id).status): void {
+    if (tracked.counted) this.set(tracked.id, { status, basis: 'counted', donations: tracked.found });
+    else if (tracked.published) this.set(tracked.id, { status, basis: 'published', donations: tracked.published });
+    else this.set(tracked.id, { status, basis: 'none', donations: [] });
+  }
+
   private emit(): void {
+    const behind = [...this.tracked.values()].filter((tracked) => !tracked.counted || this.running);
+    const tried = behind.length > 0 ? behind.reduce((low, tracked) => (tracked.reached < low ? tracked.reached : low), behind[0]!.reached) : this.seen;
+    const size = this.size === null ? null : max(this.size, tried);
+    this.progressNow = {
+      counting: this.running !== null,
+      tried: Number(tried),
+      size: size === null ? null : Number(size),
+      exact: this.exact,
+      publishedAt: this.published?.at ?? null,
+      failed: this.failures > 0,
+    };
     for (const listener of this.listeners) listener();
   }
 
   private get chunk(): bigint {
     return BigInt(this.deps.noteChunk);
+  }
+
+  private guess(size: bigint | null): void {
+    if (!this.exact && size !== null && size > 0n) this.size = this.size === null ? size : max(this.size, size);
   }
 
   private load(): void {
@@ -100,6 +168,7 @@ export class TallyStore<V extends View = View> {
       this.cacheAt = cache.next;
       this.seen = cache.next;
       this.cache = cache.campaigns;
+      this.guess(cache.size ?? cache.next);
     } catch {
       // No storage: every visit scans from the start.
     }
@@ -109,11 +178,10 @@ export class TallyStore<V extends View = View> {
     const next = this.seen - (this.seen % this.chunk);
     const campaigns = new Map<string, CachedTally>();
     for (const [id, tracked] of this.tracked) {
-      const tally = this.tallies.get(id);
-      if (tally && tracked.reached >= this.seen && tally.status !== 'pending') campaigns.set(id, { fingerprint: tracked.fingerprint, donations: tally.donations });
+      if (tracked.counted && tracked.reached >= this.seen) campaigns.set(id, { fingerprint: tracked.fingerprint, donations: tracked.found });
     }
     try {
-      this.deps.storage?.setItem(this.deps.cacheKey, encodeCache({ next, campaigns }));
+      this.deps.storage?.setItem(this.deps.cacheKey, encodeCache({ next, size: this.seen, campaigns }));
     } catch {
       // Storage is full or blocked; the next visit scans again.
     }
@@ -124,22 +192,64 @@ export class TallyStore<V extends View = View> {
     else view.free();
   }
 
+  private offer(tracked: Tracked<V>): void {
+    if (tracked.counted || tracked.published || !this.published) return;
+    const entry = this.published.tallies.campaigns.get(tracked.id);
+    if (entry?.fingerprint !== tracked.fingerprint) return;
+    tracked.published = entry.donations;
+    this.show(tracked);
+  }
+
+  /**
+   * What a fundraiser not followed yet can show before the decryption module has loaded: what
+   * this browser counted on an earlier visit, or else the published totals, under the same key.
+   */
+  private preview(campaign: Campaign): void {
+    const fingerprint = fingerprintOf(campaign);
+    if (!fingerprint || this.tracked.has(campaign.id)) return;
+    const cached = this.cache.get(campaign.id);
+    const published = this.published?.tallies.campaigns.get(campaign.id);
+    if (cached?.fingerprint === fingerprint) this.set(campaign.id, { status: 'pending', basis: 'counted', donations: cached.donations });
+    else if (published?.fingerprint === fingerprint) this.set(campaign.id, { status: 'pending', basis: 'published', donations: published.donations });
+    else this.set(campaign.id, PENDING);
+  }
+
+  /**
+   * Shows the site's published totals for the fundraisers not yet counted in this browser
+   * whose address and key are still the ones they were published for. Each is still counted
+   * here from the start of the pool.
+   */
+  publish(published: Published): void {
+    if (this.deps.samples) return;
+    this.published = published;
+    this.guess(published.tallies.size ?? published.tallies.next);
+    for (const tracked of this.tracked.values()) this.offer(tracked);
+    for (const campaign of this.waiting.values()) this.preview(campaign);
+    this.emit();
+  }
+
   /** Starts following these fundraisers. Safe to call again with the same ones. */
   async track(campaigns: Campaign[]): Promise<void> {
     if (this.deps.samples) {
       const samples = this.deps.samples();
       for (const campaign of campaigns) {
-        this.set(campaign.id, countable(campaign) ? { status: 'ready', donations: samples.get(campaign.id) ?? [] } : UNVERIFIED);
+        this.set(campaign.id, countable(campaign) ? { status: 'ready', basis: 'counted', donations: samples.get(campaign.id) ?? [] } : UNVERIFIED);
       }
       this.emit();
       return;
     }
-    await this.deps.ready();
     this.load();
+    for (const campaign of campaigns) {
+      this.waiting.set(campaign.id, campaign);
+      this.preview(campaign);
+    }
+    this.emit();
+    await this.deps.ready();
     let added = false;
     for (const campaign of campaigns) {
+      if (this.waiting.get(campaign.id) === campaign) this.waiting.delete(campaign.id);
       const key = countable(campaign) ? campaign.viewingKey : null;
-      const fingerprint = key ? `${campaign.address}:${toHex(key)}` : null;
+      const fingerprint = fingerprintOf(campaign);
       const known = this.tracked.get(campaign.id);
       if (known && known.fingerprint === fingerprint) continue;
       if (known) {
@@ -153,8 +263,20 @@ export class TallyStore<V extends View = View> {
       }
       const cached = this.cache.get(campaign.id);
       const resumable = cached?.fingerprint === fingerprint;
-      this.tracked.set(campaign.id, { id: campaign.id, view, fingerprint, key, address: campaign.address, reached: resumable ? this.cacheAt : 0n });
-      this.set(campaign.id, { status: 'pending', donations: resumable ? cached.donations : [] });
+      const tracked: Tracked<V> = {
+        id: campaign.id,
+        view,
+        fingerprint,
+        key,
+        address: campaign.address,
+        reached: resumable ? this.cacheAt : 0n,
+        found: resumable ? cached.donations : [],
+        counted: resumable,
+        published: null,
+      };
+      this.tracked.set(campaign.id, tracked);
+      this.show(tracked, 'pending');
+      this.offer(tracked);
       added = true;
     }
     this.emit();
@@ -167,7 +289,9 @@ export class TallyStore<V extends View = View> {
   }
 
   /** Reads what the pool gained. Resolves after a pass that started no earlier than this call. */
-  refresh(): Promise<void> {
+  refresh = (): Promise<void> => {
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
     if (this.running) {
       this.queued ??= this.running.then(() => {
         this.queued = null;
@@ -178,15 +302,36 @@ export class TallyStore<V extends View = View> {
     this.running = this.pass().finally(() => {
       this.running = null;
       for (const view of this.retired.splice(0)) view.free();
+      this.emit();
     });
+    this.emit();
     return this.running;
+  };
+
+  private fetch(position: bigint): Promise<ScanNote[]> {
+    const notes = this.deps.notes(position);
+    // A chunk read ahead may never be waited for; its failure must not go unhandled.
+    notes.catch(() => undefined);
+    return notes;
   }
 
   /** Tries notes `[from, until)`, or to the end of the pool, against `views`. Returns where it stopped. */
   private async scan(views: Map<string, Tracked<V>>, from: bigint, until: bigint | null): Promise<bigint> {
     let position = from - (from % this.chunk);
+    const ahead: Promise<ScanNote[]>[] = [];
+    let next = position;
+    // Beyond the chunk that is needed next, only chunks the pool is believed to hold are asked for.
+    const request = () => {
+      while (ahead.length <= AHEAD && (until === null || next < until) && (ahead.length === 0 || next < (this.size ?? 0n))) {
+        ahead.push(this.fetch(next));
+        next += this.chunk;
+      }
+    };
+    request();
     while (until === null || position < until) {
-      const notes = await this.deps.notes(position);
+      const notes = await ahead.shift()!;
+      // A full chunk means the pool goes on, so the next one is asked for while this one is read.
+      if (notes.length === this.deps.noteChunk) request();
       const first = position < from ? Number(from - position) : 0;
       const last = until !== null && position + BigInt(notes.length) > until ? Number(until - position) : notes.length;
       const slice = notes.slice(first, last);
@@ -194,17 +339,18 @@ export class TallyStore<V extends View = View> {
       const found = slice.length > 0 ? await this.deps.open(views, slice) : [];
       const lists = new Map<string, Donation[]>();
       for (const hit of found) {
-        // A fundraiser whose key or address changed during the pass is being counted afresh.
-        if (this.tracked.get(hit.id) !== views.get(hit.id)) continue;
         lists.set(hit.id, [...(lists.get(hit.id) ?? []), { position: start + BigInt(hit.offset), credits: hit.credits, text: hit.text, commitment: hit.commitment, at: null }]);
       }
-      if (lists.size > 0) {
-        for (const [id, list] of lists) {
-          const tally = this.get(id);
-          this.set(id, { ...tally, donations: mergeDonations(tally.donations, list) });
-        }
-        this.emit();
+      const tried = start + BigInt(slice.length);
+      for (const tracked of views.values()) {
+        // A fundraiser whose key or address changed during the pass is being counted afresh.
+        if (this.tracked.get(tracked.id) !== tracked) continue;
+        const list = lists.get(tracked.id);
+        if (list) tracked.found = mergeDonations(tracked.found, list);
+        tracked.reached = max(tracked.reached, tried);
+        if (list && tracked.counted) this.show(tracked);
       }
+      this.emit();
       position += BigInt(notes.length);
       if (notes.length < this.deps.noteChunk) break;
     }
@@ -213,7 +359,7 @@ export class TallyStore<V extends View = View> {
 
   private async pass(): Promise<void> {
     const scanning = new Map(this.tracked);
-    const current = ([id, tracked]: [string, Tracked<V>]) => this.tracked.get(id) === tracked;
+    const current = () => [...scanning.values()].filter((tracked) => this.tracked.get(tracked.id) === tracked);
     try {
       const behind = [...new Set([...scanning.values()].map((tracked) => tracked.reached))].filter((reached) => reached < this.seen).sort((a, b) => (a < b ? -1 : 1));
       for (const start of behind) {
@@ -221,26 +367,35 @@ export class TallyStore<V extends View = View> {
         const reached = await this.scan(group, start, this.seen);
         // A node that is behind answers short. Stopping here keeps the gap from being skipped.
         if (reached < this.seen) throw new Error('the pool answered short of what was already read');
-        for (const tracked of group.values()) tracked.reached = reached;
       }
       const end = await this.scan(scanning, this.seen, null);
-      for (const tracked of scanning.values()) tracked.reached = end;
       this.seen = end;
-      for (const [id] of [...scanning].filter(current)) this.set(id, { ...this.get(id), status: 'ready' });
+      this.size = end;
+      this.exact = true;
+      this.failures = 0;
+      for (const tracked of current()) {
+        tracked.counted = true;
+        tracked.published = null;
+        this.show(tracked, 'ready');
+      }
       this.save();
       this.emit();
       this.date();
     } catch {
-      for (const [id] of [...scanning].filter(current)) {
-        const tally = this.get(id);
-        if (tally.status === 'pending') this.set(id, { ...tally, status: 'stale' });
+      for (const tracked of current()) {
+        if (this.get(tracked.id).status === 'pending') this.show(tracked, 'stale');
+      }
+      this.failures += 1;
+      if (this.deps.retryMs > 0) {
+        if (this.retryTimer) clearTimeout(this.retryTimer);
+        this.retryTimer = setTimeout(() => void this.refresh(), Math.min(MAX_RETRY_MS, this.deps.retryMs * 2 ** (this.failures - 1)));
       }
       this.emit();
     }
   }
 
   private date(): void {
-    const undated = [...this.tallies.values()].flatMap((tally) => tally.donations.filter((donation) => donation.at == null).map((donation) => donation.commitment));
+    const undated = [...this.tracked.values()].flatMap((tracked) => tracked.found.filter((donation) => donation.at == null).map((donation) => donation.commitment));
     if (undated.length === 0) return;
     this.dating?.abort();
     this.dating = new AbortController();
@@ -248,9 +403,10 @@ export class TallyStore<V extends View = View> {
       .dates(
         undated,
         (dates) => {
-          for (const [id, tally] of this.tallies) {
-            if (!tally.donations.some((donation) => dates.has(donation.commitment))) continue;
-            this.set(id, { ...tally, donations: tally.donations.map((donation) => (dates.has(donation.commitment) ? { ...donation, at: dates.get(donation.commitment)! } : donation)) });
+          for (const tracked of this.tracked.values()) {
+            if (!tracked.found.some((donation) => dates.has(donation.commitment))) continue;
+            tracked.found = tracked.found.map((donation) => (dates.has(donation.commitment) ? { ...donation, at: dates.get(donation.commitment)! } : donation));
+            if (tracked.counted) this.show(tracked);
           }
           this.save();
           this.emit();

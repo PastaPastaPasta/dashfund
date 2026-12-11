@@ -1,8 +1,9 @@
 /**
- * Writes what the site lists right now into a built site, so a first visit shows it before
- * the network answers: node scripts/snapshot.mjs <baseUrl of the served build> <build dir>
- * It reads the list and the pictures through the site itself, so the snapshot is exactly
- * what the site would have remembered. Totals are not part of it.
+ * Writes what the site lists right now, and what it counted, into a built site, so a first
+ * visit shows it before the network answers: node scripts/snapshot.mjs <baseUrl of the served build> <build dir>
+ * It reads the list, the pictures and the totals through the site itself, so the snapshot is
+ * exactly what the site would have remembered. Visitors' browsers show the totals as published
+ * ones and count them again; `decodeSnapshot` in src/data/remembered.ts reads this format.
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { launchBrowser } from './lib.mjs';
@@ -15,6 +16,42 @@ if (!base || !out) {
 // An earlier snapshot in the build would be served to the page and read back as if it were live.
 rmSync(`${out}/snapshot`, { recursive: true, force: true });
 rmSync(`${out}/snapshot.json`, { force: true });
+/**
+ * Waits for the page to finish counting every listed fundraiser that has a key, then for the
+ * dates of the donations, and returns what its tally store saved. Null when counting did not
+ * finish: the snapshot then goes without totals.
+ */
+async function countedTotals(page) {
+  const done = () =>
+    page.evaluate(() => {
+      const listKey = Object.keys(localStorage).find((name) => name.endsWith(':list:v1'));
+      const key = Object.keys(localStorage).find((name) => name.endsWith(':tallies:v2'));
+      if (!listKey || !key) return null;
+      const wanted = JSON.parse(localStorage.getItem(listKey)).campaigns.filter((campaign) => campaign.viewingKey && !campaign.duplicate).map((campaign) => campaign.id);
+      const tallies = localStorage.getItem(key);
+      const campaigns = JSON.parse(tallies).campaigns;
+      if (!wanted.every((id) => id in campaigns)) return null;
+      const undated = Object.values(campaigns).some((campaign) => campaign.donations.some((donation) => donation.at == null));
+      return { key, tallies, undated };
+    });
+  let found = null;
+  for (const deadline = Date.now() + 240_000; !found && Date.now() < deadline; ) {
+    found = await done();
+    if (!found) await page.waitForTimeout(500);
+  }
+  if (!found) {
+    console.error('the count did not finish; the snapshot goes without totals');
+    return null;
+  }
+  const takenAt = Date.now();
+  // Dates come from a public explorer a moment after the count; a donation it cannot date is shown without one.
+  for (const deadline = Date.now() + 30_000; found.undated && Date.now() < deadline; ) {
+    await page.waitForTimeout(500);
+    found = (await done()) ?? found;
+  }
+  return { key: found.key, tallies: found.tallies, takenAt };
+}
+
 const browser = await launchBrowser();
 try {
   const page = await browser.newPage();
@@ -26,6 +63,7 @@ try {
     const groups = JSON.parse(list).campaigns.filter((campaign) => campaign.cover).map((campaign) => campaign.cover.group);
     return { key, list, groups };
   });
+  const counted = await countedTotals(page);
   // The Explore page shows every listed fundraiser, so every picture gets loaded there.
   await page.goto(new URL('explore', base.endsWith('/') ? base : `${base}/`).href);
   const wanted = new Set(groups).size;
@@ -52,8 +90,9 @@ try {
     if (!/^[0-9a-f]{64}$/.test(cover.group)) continue;
     writeFileSync(`${out}/snapshot/${cover.group}.webp`, Buffer.from(cover.base64, 'base64'));
   }
-  writeFileSync(`${out}/snapshot.json`, JSON.stringify({ key, list, takenAt: Date.now() }));
-  console.log(JSON.stringify({ fundraisers: JSON.parse(list).campaigns.length, pictures: covers.length }));
+  writeFileSync(`${out}/snapshot.json`, JSON.stringify({ version: 2, listKey: key, list, talliesKey: counted?.key ?? null, tallies: counted?.tallies ?? null, takenAt: counted?.takenAt ?? Date.now() }));
+  const totals = counted ? Object.values(JSON.parse(counted.tallies).campaigns).flatMap((campaign) => campaign.donations) : [];
+  console.log(JSON.stringify({ fundraisers: JSON.parse(list).campaigns.length, pictures: covers.length, counted: counted ? Object.keys(JSON.parse(counted.tallies).campaigns).length : 0, donations: totals.length, dash: Number(totals.reduce((sum, donation) => sum + BigInt(donation.credits), 0n)) / 1e11 }));
 } finally {
   await browser.close();
 }

@@ -1,10 +1,12 @@
 import { CREDITS_PER_DASH } from '@/config';
 import { fromHex, toHex } from '@/lib/bytes';
 import { isWebp, splitChunks } from '@/lib/image';
-import { settleSharedAddresses } from '@/lib/tally';
+import type { Found } from '@/lib/scan';
+import { encodeCache, settleSharedAddresses, type CachedTally } from '@/lib/tally';
 import { decodeAddress, loadViewer } from '@/lib/viewer';
+import { encodeSnapshot, TALLIES_KEY } from './remembered';
 import { SAMPLES } from './samples';
-import type { CampaignList, DataSource, Signer } from './source';
+import type { CampaignList, DataSource, PoolNote, Rehearsal, Signer } from './source';
 import type { Campaign, CampaignDraft, Category, Donation, Organizer, Report } from './types';
 
 /** The identity the sample curator signs in as, and the one the sample organizer signs in as. */
@@ -20,6 +22,16 @@ const dash = (amount: number) => BigInt(Math.round(amount * 1e8)) * (CREDITS_PER
 const idOf = (index: number) => `${'1'.repeat(31)}${'23456789ABCDEFGHJKLMNPQRSTUVWXYZ'[index]}${'1'.repeat(11)}`;
 const delay = (ms = 350) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function donationsOf(index: number): Donation[] {
+  return SAMPLES[index]!.donations.map(([amount, text, hoursAgo], order) => ({
+    position: BigInt(9000 - index * 100 - order),
+    credits: dash(amount),
+    text,
+    commitment: toHex(Uint8Array.from({ length: 32 }, (_, byte) => (index * 31 + order * 7 + byte) % 256)),
+    at: NOW - hoursAgo * HOUR,
+  }));
+}
+
 let campaigns: Campaign[] | null = null;
 const covers = new Map<string, Uint8Array>();
 const reports: Report[] = [];
@@ -32,16 +44,7 @@ async function seed(): Promise<Campaign[]> {
     const id = idOf(index);
     const ownerId = index === 5 ? FIXTURE_ORGANIZER : idOf(index + 12);
     const createdAt = NOW - (index * 3 + 2) * 24 * HOUR;
-    donations.set(
-      id,
-      sample.donations.map(([amount, text, hoursAgo], order) => ({
-        position: BigInt(9000 - index * 100 - order),
-        credits: dash(amount),
-        text,
-        commitment: toHex(Uint8Array.from({ length: 32 }, (_, byte) => (index * 31 + order * 7 + byte) % 256)),
-        at: NOW - hoursAgo * HOUR,
-      })),
-    );
+    donations.set(id, donationsOf(index));
     return {
       id,
       idHex: toHex(Uint8Array.from({ length: 32 }, () => index + 1)),
@@ -90,10 +93,87 @@ function fromDraft(draft: CampaignDraft): Pick<Campaign, 'title' | 'summary' | '
   };
 }
 
-export const fixtureSource: DataSource = {
-  noteChunk: 2048,
+/**
+ * Set by a browser test before the page loads: the sample donations are then laid out as a
+ * pool of notes that the real tally store counts, a chunk every `chunkMs`. With `published`,
+ * the page first gets totals as a published snapshot would carry them, a little out of date.
+ * The first `failures` reads of the pool fail.
+ */
+interface RehearsalSettings {
+  chunkMs: number;
+  published: boolean;
+  failures?: number;
+}
 
-  sampleDonations: () => donations,
+const REHEARSAL = (globalThis as { __dashfundRehearsal?: RehearsalSettings }).__dashfundRehearsal ?? null;
+const POOL_SIZE = 9_101;
+const NOTE_CHUNK = 2048;
+let failuresLeft = REHEARSAL?.failures ?? 0;
+
+/** Each sample donation's fundraiser, by commitment. */
+async function paid(): Promise<Map<string, { id: string; donation: Donation }>> {
+  await seed();
+  const byCommitment = new Map<string, { id: string; donation: Donation }>();
+  for (const [id, list] of donations) for (const donation of list) byCommitment.set(donation.commitment, { id, donation });
+  return byCommitment;
+}
+
+const rehearsal: Rehearsal = {
+  open(ids, notes): Found[] {
+    const wanted = new Set(ids);
+    const found: Found[] = [];
+    notes.forEach((note, offset) => {
+      const hit = pool?.get(toHex(note.cmx));
+      if (hit && wanted.has(hit.id)) found.push({ id: hit.id, offset, credits: hit.donation.credits, text: hit.donation.text, commitment: hit.donation.commitment });
+    });
+    return found;
+  },
+  async dates(commitments, found) {
+    const byCommitment = await paid();
+    found(new Map(commitments.flatMap((commitment) => {
+      const at = byCommitment.get(commitment)?.donation.at;
+      return at ? [[commitment, at] as const] : [];
+    })));
+  },
+  snapshot() {
+    if (!REHEARSAL?.published) return null;
+    const campaigns = new Map<string, CachedTally>();
+    SAMPLES.forEach((sample, index) => {
+      if (index === 3) return;
+      let list = donationsOf(index);
+      // Published before the newest donation to this one arrived.
+      if (index === 4) list = list.slice(1);
+      // A donation the count will not find: the published figures are not taken on trust.
+      if (index === 0) list = [{ position: 9050n, credits: dash(5), text: null, commitment: 'ee'.repeat(32), at: NOW - 3 * HOUR }, ...list];
+      campaigns.set(idOf(index), { fingerprint: `${sample.address}:${sample.viewingKey}`, donations: list });
+    });
+    const tallies = encodeCache({ next: 8192n, size: BigInt(POOL_SIZE - 40), campaigns });
+    return encodeSnapshot({ listKey: '', list: null, talliesKey: TALLIES_KEY, tallies, takenAt: Date.now() - 2 * HOUR });
+  },
+};
+
+let pool: Map<string, { id: string; donation: Donation }> | null = null;
+
+async function rehearsedNotes(position: bigint): Promise<PoolNote[]> {
+  pool ??= await paid();
+  await delay(REHEARSAL!.chunkMs);
+  if (failuresLeft > 0) {
+    failuresLeft -= 1;
+    throw new Error('the sample pool is unreachable');
+  }
+  const byPosition = new Map([...pool.values()].map(({ donation }) => [donation.position, donation.commitment]));
+  const notes: PoolNote[] = [];
+  for (let at = position; at < position + BigInt(NOTE_CHUNK) && at < BigInt(POOL_SIZE); at++) {
+    const commitment = byPosition.get(at);
+    notes.push({ cmx: commitment ? fromHex(commitment) : new Uint8Array(32), nullifier: new Uint8Array(32), encryptedNote: new Uint8Array() });
+  }
+  return notes;
+}
+
+export const fixtureSource: DataSource = {
+  noteChunk: NOTE_CHUNK,
+
+  ...(REHEARSAL ? { rehearsal } : { sampleDonations: () => donations }),
 
   async listCampaigns(linkedId): Promise<CampaignList> {
     const all = await seed();
@@ -134,8 +214,8 @@ export const fixtureSource: DataSource = {
     return isWebp(bytes) ? bytes : null;
   },
 
-  async notes() {
-    return [];
+  async notes(position) {
+    return REHEARSAL ? rehearsedNotes(position) : [];
   },
 
   async createCampaign(signer: Signer, draft) {

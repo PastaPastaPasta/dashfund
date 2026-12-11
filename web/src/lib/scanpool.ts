@@ -1,6 +1,8 @@
 import type { Found, ScanNote, ScanReply, ScanRequest, ScanView } from './scan';
 
 const MAX_WORKERS = 6;
+/** Some browsers report fewer cores than they have, on purpose: never fewer workers than this. */
+const MIN_WORKERS = 3;
 /** Below this many note-and-key pairs, starting workers costs more than it saves. */
 const SMALL_JOB = 512;
 
@@ -19,7 +21,7 @@ function workers(): Worker[] {
   if (team) return team;
   team = [];
   if (typeof Worker === 'undefined') return team;
-  const count = Math.max(1, Math.min(MAX_WORKERS, (navigator.hardwareConcurrency ?? 2) - 1));
+  const count = Math.max(MIN_WORKERS, Math.min(MAX_WORKERS, (navigator.hardwareConcurrency ?? 2) - 1));
   try {
     for (let index = 0; index < count; index += 1) {
       const worker = new Worker(new URL('./scan.worker.ts', import.meta.url), { type: 'module' });

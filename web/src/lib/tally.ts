@@ -22,6 +22,8 @@ export interface CachedTally {
 export interface TallyCache {
   /** The pool position a later scan resumes from. */
   next: bigint;
+  /** How many notes the pool held when this was stored, if known. */
+  size: bigint | null;
   campaigns: Map<string, CachedTally>;
 }
 
@@ -40,15 +42,15 @@ export function encodeCache(cache: TallyCache): string {
       })),
     };
   }
-  return JSON.stringify({ next: cache.next.toString(), campaigns });
+  return JSON.stringify({ next: cache.next.toString(), size: cache.size?.toString() ?? null, campaigns });
 }
 
 /** The stored scan, or an empty one when `text` is missing or not what `encodeCache` wrote. */
 export function decodeCache(text: string | null): TallyCache {
-  const empty: TallyCache = { next: 0n, campaigns: new Map() };
+  const empty: TallyCache = { next: 0n, size: null, campaigns: new Map() };
   if (!text) return empty;
   try {
-    const parsed = JSON.parse(text) as { next?: unknown; campaigns?: Record<string, { fingerprint: unknown; donations: Record<string, unknown>[] }> };
+    const parsed = JSON.parse(text) as { next?: unknown; size?: unknown; campaigns?: Record<string, { fingerprint: unknown; donations: Record<string, unknown>[] }> };
     if (typeof parsed.next !== 'string' || !/^\d+$/.test(parsed.next) || typeof parsed.campaigns !== 'object' || !parsed.campaigns) return empty;
     const campaigns = new Map<string, CachedTally>();
     for (const [id, entry] of Object.entries(parsed.campaigns)) {
@@ -69,7 +71,8 @@ export function decodeCache(text: string | null): TallyCache {
         }),
       });
     }
-    return { next: BigInt(parsed.next), campaigns };
+    const size = typeof parsed.size === 'string' && /^\d+$/.test(parsed.size) ? BigInt(parsed.size) : null;
+    return { next: BigInt(parsed.next), size, campaigns };
   } catch {
     return empty;
   }

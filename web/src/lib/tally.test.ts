@@ -26,9 +26,16 @@ describe('donation bookkeeping', () => {
     const donations: Donation[] = [
       { position: 9007199254740993n, credits: 18446744073709551615n, text: 'héllo', commitment: 'ab'.repeat(32), at: 1_800_000_000_000 },
     ];
-    const cache = decodeCache(encodeCache({ next: 4096n, campaigns: new Map([['a', { fingerprint: 'f', donations }]]) }));
+    const cache = decodeCache(encodeCache({ next: 4096n, size: 4100n, campaigns: new Map([['a', { fingerprint: 'f', donations }]]) }));
     expect(cache.next).toBe(4096n);
+    expect(cache.size).toBe(4100n);
     expect(cache.campaigns.get('a')).toEqual({ fingerprint: 'f', donations });
+  });
+
+  it('reads a cache stored before it carried the pool size', () => {
+    const cache = decodeCache('{"next":"2048","campaigns":{}}');
+    expect(cache.next).toBe(2048n);
+    expect(cache.size).toBeNull();
   });
 
   it('reads a damaged cache as empty rather than failing the page', () => {

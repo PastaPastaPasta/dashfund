@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { decodeList, encodeList } from './remembered';
+import { encodeCache } from '@/lib/tally';
+import { decodeList, decodeSnapshot, encodeList, encodeSnapshot } from './remembered';
 import type { Campaign } from './types';
 
 const campaign: Campaign = {
@@ -41,5 +42,33 @@ describe('remembered list', () => {
     expect(decodeList('not json')).toBeUndefined();
     expect(decodeList('{"campaigns":[{"id":1}]}')).toBeUndefined();
     expect(decodeList('{"campaigns":"x"}')).toBeUndefined();
+  });
+});
+
+describe('published snapshot', () => {
+  const keys = { listKey: 'list-key', talliesKey: 'tallies-key' };
+  const donations = [{ position: 8000n, credits: 250_000_000_000n, text: 'for the roof', commitment: 'cd'.repeat(32), at: 1_765_000_000_000 }];
+  const tallies = encodeCache({ next: 8192n, size: 8539n, campaigns: new Map([['abc', { fingerprint: 'tdash1zexample:0102ff', donations }]]) });
+
+  it('carries the list and the counted totals with when they were taken', () => {
+    const text = encodeSnapshot({ listKey: 'list-key', list: encodeList({ curated: true, campaigns: [campaign] }), talliesKey: 'tallies-key', tallies, takenAt: 1_765_400_000_000 });
+    expect(decodeSnapshot(text, keys)).toEqual({
+      list: { curated: true, campaigns: [campaign] },
+      published: { at: 1_765_400_000_000, tallies: { next: 8192n, size: 8539n, campaigns: new Map([['abc', { fingerprint: 'tdash1zexample:0102ff', donations }]]) } },
+    });
+  });
+
+  it('ignores totals written for another network or contract, and a snapshot without any', () => {
+    const other = decodeSnapshot(encodeSnapshot({ listKey: 'list-key', list: null, talliesKey: 'other', tallies, takenAt: 1 }), keys);
+    expect(other).toEqual({ list: undefined, published: undefined });
+    const empty = decodeSnapshot(encodeSnapshot({ listKey: 'list-key', list: null, talliesKey: 'tallies-key', tallies: encodeCache({ next: 0n, size: null, campaigns: new Map() }), takenAt: 1 }), keys);
+    expect(empty?.published).toBeUndefined();
+  });
+
+  it('ignores a snapshot in the earlier format, or one that is not a snapshot', () => {
+    expect(decodeSnapshot(JSON.stringify({ key: 'list-key', list: encodeList({ curated: true, campaigns: [campaign] }), takenAt: 1 }), keys)).toBeUndefined();
+    expect(decodeSnapshot(JSON.stringify({ version: 3, listKey: 'list-key', list: null, takenAt: 1 }), keys)).toBeUndefined();
+    expect(decodeSnapshot('<!doctype html>', keys)).toBeUndefined();
+    expect(decodeSnapshot(JSON.stringify({ version: 2, takenAt: 'yesterday' }), keys)).toBeUndefined();
   });
 });

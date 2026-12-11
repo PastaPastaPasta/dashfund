@@ -1,11 +1,11 @@
 import { useSyncExternalStore } from 'react';
-import { CONTRACT_ID, NETWORK } from '@/config';
 import { findDonationDates } from '@/lib/dates';
 import { openWith } from '@/lib/scan';
 import { openNotes } from '@/lib/scanpool';
 import { loadViewer, openView, type CampaignView } from '@/lib/viewer';
 import { source } from './index';
-import { TallyStore, countable } from './tallystore';
+import { fetchSnapshot, TALLIES_KEY } from './remembered';
+import { TallyStore, countable, type TallyProgress } from './tallystore';
 import type { Campaign, Tally } from './types';
 
 function storage(): Storage | null {
@@ -16,6 +16,8 @@ function storage(): Storage | null {
   }
 }
 
+const rehearsal = source.rehearsal ?? null;
+
 export const tallyStore = new TallyStore<CampaignView>({
   noteChunk: source.noteChunk,
   notes: (position) => source.notes(position),
@@ -25,20 +27,29 @@ export const tallyStore = new TallyStore<CampaignView>({
     return 'error' in opened ? null : opened.view;
   },
   open: (views, notes) =>
-    openNotes(
-      [...views.values()].map(({ id, fingerprint, key, address }) => ({ id, fingerprint, key, address })),
-      notes,
-      () => openWith(new Map([...views].map(([id, tracked]) => [id, tracked.view])), notes, 0),
-    ),
-  dates: findDonationDates,
+    rehearsal
+      ? Promise.resolve(rehearsal.open([...views.keys()], notes))
+      : openNotes(
+          [...views.values()].map(({ id, fingerprint, key, address }) => ({ id, fingerprint, key, address })),
+          notes,
+          () => openWith(new Map([...views].map(([id, tracked]) => [id, tracked.view])), notes, 0),
+        ),
+  dates: rehearsal ? rehearsal.dates : findDonationDates,
   storage: storage(),
-  cacheKey: `dashfund:${NETWORK}:${CONTRACT_ID ?? 'none'}:tallies:v2`,
+  cacheKey: TALLIES_KEY,
   samples: source.sampleDonations ?? null,
   refreshMs: 30_000,
+  retryMs: 3_000,
 });
 
-const PENDING: Tally = { status: 'pending', donations: [] };
-const UNVERIFIED: Tally = { status: 'unverified', donations: [] };
+/** The published snapshot, asked for as the page starts so that its totals can show before anything is counted. */
+export const snapshot = fetchSnapshot(rehearsal?.snapshot() ?? null);
+void snapshot.then((taken) => {
+  if (taken?.published) tallyStore.publish(taken.published);
+});
+
+const PENDING: Tally = { status: 'pending', basis: 'none', donations: [] };
+const UNVERIFIED: Tally = { status: 'unverified', basis: 'none', donations: [] };
 type Keyed = Pick<Campaign, 'id' | 'viewingKey' | 'duplicate'>;
 
 /**
@@ -56,4 +67,8 @@ export function useTally(campaign: Keyed | null): Tally {
 
 export function useTallies(): ReadonlyMap<string, Tally> {
   return useSyncExternalStore(tallyStore.subscribe, () => tallyStore.all());
+}
+
+export function useTallyProgress(): TallyProgress {
+  return useSyncExternalStore(tallyStore.subscribe, tallyStore.progress);
 }
