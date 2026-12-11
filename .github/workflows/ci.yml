@@ -4,13 +4,18 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Rebuilds the published site so the totals its snapshot carries stay recent.
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A timed rebuild must never cancel the deploy of a push to main, nor the other way round.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   BINARYEN: version_129
@@ -34,6 +39,7 @@ jobs:
           curl -fsSL "https://github.com/WebAssembly/binaryen/releases/download/$BINARYEN/binaryen-$BINARYEN-x86_64-linux.tar.gz" | tar xz -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/binaryen-$BINARYEN/bin" >> "$GITHUB_PATH"
       - name: Viewer tests
+        if: github.event_name != 'schedule'
         run: cargo test -p dashfund-view
       - name: Build the viewer for the browser
         run: ./scripts/build-wasm.sh
@@ -49,16 +55,19 @@ jobs:
         working-directory: web
         run: pnpm install --frozen-lockfile
       - name: Typecheck
+        if: github.event_name != 'schedule'
         working-directory: web
         run: pnpm typecheck
       - name: Unit tests
+        if: github.event_name != 'schedule'
         working-directory: web
         run: pnpm test
       - name: Browser tests
+        if: github.event_name != 'schedule'
         working-directory: web
         run: pnpm e2e
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: failure() && github.event_name != 'schedule'
         with:
           name: browser-test-results
           path: web/test-results
@@ -68,22 +77,32 @@ jobs:
         env:
           DASHFUND_BASE: /${{ github.event.repository.name }}/
           VITE_SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: pnpm exec vite build
+      # Without a snapshot the site still works: a first visit waits for the network and counts from scratch.
+      - name: Snapshot the list and the totals
+        working-directory: web
+        continue-on-error: true
+        timeout-minutes: 12
+        env:
+          DASHFUND_BASE: /${{ github.event.repository.name }}/
         run: |
-          pnpm exec vite build
           pnpm exec vite preview --port 4391 --strictPort > /dev/null 2>&1 &
           for _ in $(seq 50); do curl -fs "http://localhost:4391$DASHFUND_BASE" > /dev/null && break; sleep 0.2; done
-          node scripts/snapshot.mjs "http://localhost:4391$DASHFUND_BASE" dist || echo "::warning::no snapshot: first visits wait for the network"
+          node scripts/snapshot.mjs "http://localhost:4391$DASHFUND_BASE" dist || { rm -rf dist/snapshot dist/snapshot.json; echo "::warning::no snapshot: first visits wait for the network"; }
+      - name: Finish the site
+        working-directory: web
+        run: |
           cp dist/index.html dist/404.html
           touch dist/.nojekyll
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           name: site
           path: web/dist
           retention-days: 7
 
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     permissions:
