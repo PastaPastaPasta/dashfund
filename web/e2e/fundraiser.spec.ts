@@ -94,6 +94,30 @@ test.describe('Fundraiser page', () => {
     await expect(page.locator('.fwarn')).toContainText('Only give if you know the organizer.');
   });
 
+  test('recent donations keep each row inside the card and the time on one line on a 320px screen', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 720 });
+    await page.goto(`/f/${SAMPLE_IDS.market}`);
+    const rows = page.locator('.recent li');
+    await expect(rows.first().locator('.anon')).toBeVisible();
+    await page.evaluate(() => {
+      for (const time of document.querySelectorAll('.recent-who .muted')) time.textContent = '12 minutes ago';
+      for (const amount of document.querySelectorAll('.recent li strong')) amount.textContent = '0.1234 DASH';
+    });
+    const card = (await page.locator('.recent ul').boundingBox())!;
+    const count = await rows.count();
+    expect(count).toBeGreaterThan(0);
+    for (let index = 0; index < count; index += 1) {
+      const row = rows.nth(index);
+      const box = (await row.boundingBox())!;
+      const amount = (await row.locator('strong').boundingBox())!;
+      const time = (await row.locator('.recent-who .muted').boundingBox())!;
+      expect(amount.x + amount.width, `row ${index} amount`).toBeLessThanOrEqual(card.x + card.width + 0.5);
+      expect(box.width, `row ${index} width`).toBeLessThanOrEqual(card.width + 0.5);
+      expect(time.height, `row ${index} time`).toBeLessThan(26);
+      expect(time.x + time.width, `row ${index} time edge`).toBeLessThanOrEqual(amount.x);
+    }
+  });
+
   test('unknown fundraiser id shows not-found state', async ({ page }) => {
     await page.goto('/f/this-id-does-not-exist');
 
