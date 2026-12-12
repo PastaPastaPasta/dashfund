@@ -188,7 +188,7 @@ export function Home() {
             <CountNote tallies={counted.listed} list={query} one={false} counted={countedNote} tone="night" />
           </div>
           <dl className="stats-side">
-            <div><dt>Private donations</dt><dd className="num"><Figure known={settled} note={uncounted}>{count.toLocaleString('en-US')}</Figure></dd></div>
+            <div><dt>Donations counted</dt><dd className="num"><Figure known={settled} note={uncounted}>{count.toLocaleString('en-US')}</Figure></dd></div>
             <div><dt>Fundraisers live</dt><dd className="num"><Figure known={read} note="not read yet">{listed.length}</Figure></dd></div>
           </dl>
         </div>
@@ -224,7 +224,7 @@ export function Home() {
         <div className="container">
           <header className="night-head">
             <h2>How a donation travels</h2>
-            <p>Sealed from the moment it leaves the donor’s wallet. On the page it is an amount and a kind word, never a name.</p>
+            <p>Paid from a shielded balance, it is sealed from the moment it leaves the donor’s wallet. The page shows an amount and a message, and no sender.</p>
           </header>
           <Journey />
         </div>
@@ -232,9 +232,9 @@ export function Home() {
 
       <section className="section container split">
         <div>
-          <h2>One key. Read‑only.<br />Incoming only.</h2>
+          <h2>One key. Read‑only.<br />Anyone can check.</h2>
           <p className="split-lede">
-            An organizer who shares a viewing key lets the page count donations as they arrive. The key cannot spend, and it cannot name a donor who gave from a shielded balance.
+            An organizer who shares a viewing key lets the page count donations as they arrive. The key cannot spend, and it cannot name a donor who gave from a shielded balance. It does show when the organizer’s wallet spends and how much it keeps.
           </p>
           <Link className="btn btn-secondary" to="/how-it-works#viewing-keys">How viewing keys work<Icon name="arrowRight" size={16} /></Link>
         </div>

@@ -255,7 +255,7 @@ test.describe('Counting donations on a first visit', () => {
 
     const stats = page.locator('.stats');
     const note = stats.locator('.count-note');
-    const keyless = 'None of these fundraisers has published a viewing key yet, so there is no total to count.';
+    const keyless = 'None of these fundraisers has a usable viewing key yet, so there is no total to count.';
     await expect(note).toContainText(keyless, { useInnerText: true });
     await expect(note).not.toContainText('Counted in your browser', { useInnerText: true });
     await expect(note).not.toContainText('payments in the pool checked', { useInnerText: true });

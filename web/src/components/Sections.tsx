@@ -4,7 +4,7 @@ import { Icon, type IconName } from './Icon';
 
 const JOURNEY: { icon: IconName; title: string; text: string }[] = [
   { icon: 'wallet', title: 'The donor sends DASH', text: 'From the shielded balance of any wallet. The sender, the amount and the message are encrypted before they leave.' },
-  { icon: 'lock', title: 'It crosses the shielded pool', text: 'On the chain it is one sealed note among thousands. Outsiders see that a payment happened and nothing about it.' },
+  { icon: 'lock', title: 'It crosses the shielded pool', text: 'On the chain it is one sealed note among thousands. Without the viewing key, someone looking at the chain cannot read its amount or its message.' },
   { icon: 'envelope', title: 'It lands in the organizer’s wallet', text: `Directly. ${APP_NAME} never holds the money and takes no fee.` },
   { icon: 'eye', title: 'The page counts it', text: 'The fundraiser’s viewing key opens the amount and the message, in your browser. It cannot open who sent a payment made from a shielded balance.' },
 ];
@@ -49,7 +49,7 @@ export function KeyExplainer() {
 }
 
 export const FAQ: { question: string; answer: ReactNode }[] = [
-  { question: 'How do I donate?', answer: 'Open a fundraiser, press Donate privately, choose an amount and open it in your wallet, or scan the code from your phone. You need DASH in your wallet’s shielded balance. There is no account to make.' },
+  { question: 'How do I donate?', answer: 'Open a fundraiser, press Donate privately, choose an amount and open it in your wallet, or scan the code from your phone. Pay from your wallet’s shielded balance to stay anonymous. There is no account to make.' },
   { question: 'How do I know my donation arrived?', answer: 'On a verified fundraiser it appears in the list of donations about a minute after you send it, with the amount and your message. Your wallet also shows the payment as sent.' },
   { question: 'What does Verified mean?', answer: 'The organizer published a viewing key for the fundraiser’s address. With it, anyone can count the payments that reached that address, so the total on the page is a count, not a claim. Your browser does the counting itself. While it counts, the page may first show the totals the site published when it was last updated, and says so.' },
   { question: 'Are donations really private?', answer: 'The amount, the time and your message are public on a verified fundraiser. Who sent them is not, to anyone, including the organizer. That holds when you pay from your shielded balance. A payment made straight from a public balance or from an exchange can be traced back to it.' },
@@ -57,7 +57,7 @@ export const FAQ: { question: string; answer: ReactNode }[] = [
   { question: 'Can a viewing key be taken back?', answer: 'No. Once it is published, anyone who copied it can keep reading incoming payments. That is why an organizer should use a wallet kept for fundraising, never their everyday one.' },
   { question: 'What if a fundraiser turns out to be fake?', answer: 'Report it from its page. A reviewer looks at every report, and a fundraiser that breaks the rules loses its review and disappears from the listings. Payments cannot be reversed, so give to people and projects you have reason to trust.' },
   { question: `Does ${APP_NAME} take a fee?`, answer: `No. Donations go from wallet to wallet and ${APP_NAME} is never in between. The organizer pays a few cents in network fees to publish the fundraiser, and the donor pays the network’s usual payment fee.` },
-  { question: 'Where is my data kept?', answer: `${APP_NAME} has no server. Fundraisers are stored on Dash Platform, your browser reads them from there, and the only thing kept in your browser is a cache and, if you sign in, the key your wallet granted.` },
+  { question: 'Where is my data kept?', answer: `${APP_NAME} has no server. Fundraisers are stored on Dash Platform, and your browser reads them from there. Your browser keeps a cache, your light or dark setting, a fundraiser you have started and not yet published, with its viewing key, and, while you are signed in, the key you signed in with.` },
 ];
 
 export function Faq({ items = FAQ }: { items?: typeof FAQ }) {

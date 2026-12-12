@@ -92,7 +92,7 @@ export function CountNote({ tallies, list, one, counted, tone, compact = false }
     updating: ['Counted in your browser. Checking for new donations…', busy],
     failed: [known ? `Could not reach Dash Platform, so ${unchecked}` : 'Could not reach Dash Platform to count the donations.', retry],
     behind: [`A Dash Platform node is out of date, so ${unchecked}`, retry],
-    keyless: ['None of these fundraisers has published a viewing key yet, so there is no total to count.', null],
+    keyless: ['None of these fundraisers has a usable viewing key yet, so there is no total to count.', null],
   };
   return (
     <div className="count-note" data-tone={tone} data-state={state} data-compact={compact || undefined}>

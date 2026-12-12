@@ -50,7 +50,7 @@ function ReviewChip({ campaign }: { campaign: Campaign }) {
   const hasKey = countable(campaign);
   const checks: [boolean, string][] = [
     [true, 'A reviewer read this fundraiser and found it within the rules.'],
-    [hasKey, hasKey ? 'The address belongs to the published viewing key. Your browser checks this again before you donate.' : 'No viewing key is published, so the total cannot be counted.'],
+    [hasKey, hasKey ? 'The address belongs to the published viewing key. Your browser checks this again before you donate.' : 'No usable viewing key is published, so the total cannot be counted.'],
     [Boolean(review?.ownershipChecked), 'The organizer proved they can read payments to this address.'],
     [Boolean(review?.identityChecked), 'A reviewer spoke with the organizer.'],
     [Boolean(review?.evidenceChecked), 'A reviewer saw evidence for what the fundraiser says.'],
@@ -111,14 +111,14 @@ function Spending({ campaign }: { campaign: Campaign }) {
   );
 }
 
-function Words({ tally }: { tally: Tally }) {
+function Words({ tally, duplicate }: { tally: Tally; duplicate: boolean }) {
   const words = tally.donations.filter((donation) => donation.text);
   return (
     <section className="fblock">
       <h2>Words of support {words.length > 0 ? <span className="count num">{words.length}</span> : null}</h2>
       <p className="fnote">A donor can add a short message. It travels encrypted with the donation and is shown without a name.</p>
       {tally.status === 'unverified' ? (
-        <div className="words-empty">Messages cannot be shown because this fundraiser has not published a viewing key.</div>
+        <div className="words-empty">{duplicate ? 'Messages are not shown because this address already belongs to another fundraiser.' : 'Messages cannot be shown because this fundraiser has no usable viewing key.'}</div>
       ) : words.length === 0 ? (
         <div className="words-empty">{tally.basis === 'none' ? <span className="skeleton">Looking for messages on Dash Platform</span> : 'No messages yet. Be the first to leave a few kind words with your donation.'}</div>
       ) : (
@@ -160,7 +160,7 @@ function VerifiedBox({ campaign, tally }: { campaign: Campaign; tally: Tally }) 
           <Icon name="info" />
           <span>
             <strong>{campaign.duplicate ? 'Total not shown' : 'Not verified'}</strong>
-            <span>{campaign.duplicate ? 'This address already belongs to another fundraiser.' : 'The organizer has not published a viewing key, so the total cannot be counted.'}</span>
+            <span>{campaign.duplicate ? 'This address already belongs to another fundraiser.' : 'This fundraiser has no usable viewing key, so the total cannot be counted.'}</span>
           </span>
         </div>
       </div>
@@ -306,6 +306,7 @@ function ReportDialog({ campaign, open, onClose }: { campaign: Campaign; open: b
         <label className="field">
           <span className="field-label">What should the reviewer know? <small>optional</small></span>
           <textarea className="textarea" maxLength={500} value={details} onChange={(event) => setDetails(event.target.value)} />
+          <span className="field-hint">A report is public on Dash Platform, with the identity you sign in with. Don’t include anything private.</span>
         </label>
         <button type="submit" className="btn btn-block" disabled={busy}>{busy ? 'Sending the report' : session ? 'Send report' : 'Sign in and send report'}</button>
         {mail ? <p className="muted center">Or <a href={mail}>report it by email</a> without signing in.</p> : null}
@@ -447,7 +448,7 @@ export function Fundraiser() {
         </section>
 
         <Spending campaign={campaign} />
-        <Words tally={tally} />
+        <Words tally={tally} duplicate={Boolean(campaign.duplicate)} />
 
         <p className="freport">
           <button type="button" className="link-btn" onClick={() => setReporting(true)}><Icon name="flag" size={15} />Report this fundraiser</button>

@@ -77,11 +77,15 @@ test.describe('Fundraiser page', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Six Dash evenings in Medellín' })).toBeVisible();
     await expect(page.locator('.fside')).toContainText('Total not published');
     await expect(page.locator('.vbox')).toContainText('Not verified');
-    await expect(page.locator('.vbox')).toContainText('The organizer has not published a viewing key, so the total cannot be counted.');
-    await expect(page.locator('.words-empty')).toContainText('Messages cannot be shown because this fundraiser has not published a viewing key.');
+    await expect(page.locator('.vbox')).toContainText('This fundraiser has no usable viewing key, so the total cannot be counted.');
+    await expect(page.locator('.words-empty')).toContainText('Messages cannot be shown because this fundraiser has no usable viewing key.');
 
     await donateButton(page, isMobile).click();
-    await expect(page.locator('dialog[open]')).toContainText('This fundraiser is not verified.');
+    const dialog = page.locator('dialog[open]');
+    await expect(dialog).toContainText('This fundraiser is not verified.');
+    await expect(dialog).toContainText('It becomes public if they publish a viewing key later');
+    await expect(dialog).not.toContainText('Shown on the page without your name');
+    await expect(dialog).not.toContainText('shows up here');
     await page.keyboard.press('Escape');
   });
 
