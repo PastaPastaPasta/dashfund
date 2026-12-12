@@ -1083,3 +1083,138 @@ a.ccard:focus-visible {
     display: none;
   }
 }
+
+/* Where the totals come from, and how far counting them has got */
+.count-note {
+  position: relative;
+  display: grid;
+  margin-top: 12px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.count-note-variant {
+  grid-area: 1 / 1;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+
+.count-note-variant[data-active='false'] {
+  visibility: hidden;
+}
+
+.count-note-variant > p {
+  max-width: 60ch;
+  text-wrap: wrap;
+}
+
+.count-note-variant > p > svg {
+  display: inline-block;
+  vertical-align: -3px;
+  margin-right: 6px;
+}
+
+.count-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 1.45em;
+  font-size: 0.93em;
+  opacity: 0.9;
+}
+
+.count-note[data-compact] {
+  margin: 0 0 var(--s-5);
+  font-size: 14px;
+}
+
+@media (min-width: 760px) {
+  .count-note[data-compact] .count-note-variant {
+    grid-template-columns: auto auto;
+    justify-content: start;
+    align-items: center;
+    column-gap: var(--s-4);
+  }
+
+  .count-note[data-compact] .count-note-variant > p {
+    max-width: none;
+  }
+
+  .count-note[data-compact] .count-bar {
+    flex-basis: 140px;
+  }
+}
+
+.count-meta .num {
+  white-space: nowrap;
+}
+
+.count-note .link-btn {
+  color: inherit;
+  font-weight: 600;
+}
+
+.count-note .link-btn:disabled {
+  text-decoration: none;
+  opacity: 0.8;
+}
+
+.count-bar {
+  flex: 1 1 auto;
+  max-width: 180px;
+  min-width: 48px;
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: var(--sunken);
+  overflow: hidden;
+}
+
+.count-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--brand);
+  transition: width 0.4s ease-out;
+}
+
+.count-bar[data-indeterminate='true'] > span {
+  width: 30%;
+  animation: count-sweep 1.6s ease-in-out infinite;
+}
+
+@keyframes count-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .count-bar[data-indeterminate='true'] > span {
+    animation: none;
+    width: 100%;
+    opacity: 0.4;
+  }
+}
+
+.count-note[data-tone='night'] {
+  color: inherit;
+  opacity: 0.9;
+}
+
+.count-note[data-tone='night'] .count-bar {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.count-note[data-tone='night'] .count-bar > span {
+  background: #fff;
+}
+
+.count-note:not([data-tone='night'])[data-state='failed'],
+.count-note:not([data-tone='night'])[data-state='behind'] {
+  color: var(--caution);
+}

@@ -442,7 +442,7 @@ export function FundraiserForm({ existing }: { existing?: Campaign }) {
               <label className="check check-box" data-invalid={showErrors && !form.understood}>
                 <input type="checkbox" checked={form.understood} onChange={(event) => update('understood', event.target.checked)} />
                 <span>
-                  <strong>I understand what publishing this key does.</strong> Anyone will be able to see every payment this wallet’s shielded balance receives, now and later, and when it spends and how much it keeps, though not who it pays. I cannot take the key back. I am using a wallet kept for fundraising, not my everyday one.
+                  <strong>I understand what publishing this key does.</strong> Anyone will be able to see every payment this wallet’s shielded balance receives, now and later, and when it spends and how much it keeps, which can be enough to work out how much it sent. Who it pays stays private only for payments to other shielded addresses: moving money in from or out to a regular Dash address, a Platform address or an identity balance is public, and the key ties it to this wallet. Anyone who has another address of the same shielded balance can tell it is this wallet’s. I cannot take the key back. I am using a wallet kept for fundraising, not my everyday one.
                 </span>
               </label>
             ) : null}

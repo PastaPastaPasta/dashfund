@@ -1,3 +1,4 @@
+import type { Found } from '@/lib/scan';
 import type { Campaign, CampaignDraft, Donation, Organizer, Report, ReportReason, ReviewChecks } from './types';
 
 /** A key that may sign documents on the contract for one identity. */
@@ -37,6 +38,8 @@ export interface DataSource {
   notes(position: bigint): Promise<PoolNote[]>;
   readonly noteChunk: number;
   sampleDonations?(): Map<string, Donation[]>;
+  /** Sample-data build only: the sample donations as a pool that the real tally store counts, for browser tests. */
+  rehearsal?: Rehearsal;
 
   createCampaign(signer: Signer, draft: CampaignDraft): Promise<string>;
   updateCampaign(signer: Signer, campaign: Campaign, draft: CampaignDraft): Promise<void>;
@@ -45,6 +48,13 @@ export interface DataSource {
   approve(signer: Signer, campaign: Campaign, checks: ReviewChecks): Promise<void>;
   revokeApproval(signer: Signer, campaign: Campaign): Promise<void>;
   report(signer: Signer, campaignId: string, reason: ReportReason, details: string): Promise<void>;
+}
+
+export interface Rehearsal {
+  open(ids: string[], notes: PoolNote[]): Found[];
+  dates(commitments: string[], found: (dates: Map<string, number>) => void): Promise<void>;
+  /** A `snapshot.json` with published totals, or null for a first visit with nothing published. */
+  snapshot(): string | null;
 }
 
 export class NotConfiguredError extends Error {

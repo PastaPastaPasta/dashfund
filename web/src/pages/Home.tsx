@@ -1,14 +1,16 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { CampaignCard, CampaignCardSkeleton } from '@/components/CampaignCard';
+import { CountNote } from '@/components/CountNote';
 import { Cover } from '@/components/Cover';
+import { Figure } from '@/components/Figure';
 import { Icon } from '@/components/Icon';
-import { Redacted } from '@/components/Redacted';
+import { Anonymous } from '@/components/Anonymous';
 import { Faq, Journey, KeyExplainer } from '@/components/Sections';
 import { APP_NAME } from '@/config';
 import { useCampaigns } from '@/data/hooks';
 import { tallyOf, useTallies } from '@/data/tallies';
-import type { Campaign, Donation } from '@/data/types';
+import type { Campaign, Donation, Tally } from '@/data/types';
 import { formatDash, formatDashShort, percentOf, timeAgo } from '@/lib/format';
 import { raised } from '@/lib/tally';
 
@@ -17,27 +19,28 @@ interface Recent {
   donation: Donation;
 }
 
-function useRecent(campaigns: Campaign[]): { recent: Recent[]; total: bigint; count: number; settled: boolean } {
+/** True when the tally is known: counted, published or without a key, rather than still unknown. */
+const known = (tally: Tally) => tally.status === 'unverified' || tally.basis !== 'none';
+
+function useRecent(campaigns: Campaign[]): { recent: Recent[]; total: bigint; count: number; settled: boolean; listed: Tally[] } {
   const tallies = useTallies();
   return useMemo(() => {
     const recent: Recent[] = [];
+    const listed = campaigns.map((campaign) => tallyOf(tallies, campaign));
     let total = 0n;
     let count = 0;
-    let settled = true;
-    for (const campaign of campaigns) {
-      const tally = tallyOf(tallies, campaign);
-      if (tally.status === 'pending' && tally.donations.length === 0) settled = false;
+    listed.forEach((tally, index) => {
       total += raised(tally.donations);
       count += tally.donations.length;
-      for (const donation of tally.donations) recent.push({ campaign, donation });
-    }
+      for (const donation of tally.donations) recent.push({ campaign: campaigns[index]!, donation });
+    });
     recent.sort((a, b) => (a.donation.position < b.donation.position ? 1 : -1));
-    return { recent: recent.slice(0, 12), total, count, settled };
+    return { recent: recent.slice(0, 12), total, count, settled: listed.every(known), listed };
   }, [campaigns, tallies]);
 }
 
-function HeroLedger({ campaign, donations }: { campaign: Campaign | null; donations: Donation[] }) {
-  if (!campaign) {
+function HeroLedger({ campaign, tally }: { campaign: Campaign | null; tally: Tally | null }) {
+  if (!campaign || !tally) {
     return (
       <div className="ledger" aria-hidden="true">
         <div className="ledger-cover"><div className="cover skeleton" /></div>
@@ -54,10 +57,12 @@ function HeroLedger({ campaign, donations }: { campaign: Campaign | null; donati
       </div>
     );
   }
+  const donations = tally.donations;
+  const unknown = !known(tally);
   const total = raised(donations);
   const percent = campaign.goal ? Math.min(100, percentOf(total, campaign.goal)) : 0;
   return (
-    <Link className="ledger" to={`/f/${campaign.id}`}>
+    <Link className="ledger" to={`/f/${campaign.id}`} aria-busy={unknown}>
       <div className="ledger-cover">
         <Cover campaign={campaign} eager />
         <span className="chip chip-overlay-verified"><Icon name="shield" />Verified</span>
@@ -65,15 +70,17 @@ function HeroLedger({ campaign, donations }: { campaign: Campaign | null; donati
       <div className="ledger-body">
         <p className="ledger-title">{campaign.title}</p>
         <p className="ledger-amount">
-          <strong className="num">{formatDashShort(total)} DASH</strong>
+          <strong className="num"><Figure known={!unknown} note="Total not counted yet">{formatDashShort(total)} DASH</Figure></strong>
           {campaign.goal ? <span className="muted"> of {formatDashShort(campaign.goal)}</span> : null}
         </p>
-        <div className="progress" data-size="lg"><span style={{ width: `${Math.max(percent, total > 0n ? 2 : 0)}%` }} /></div>
-        <ul className="ledger-rows">
-          {donations.slice(0, 3).map((donation) => (
+        <div className="progress" data-size="lg"><span style={{ width: `${unknown ? 0 : Math.max(percent, total > 0n ? 2 : 0)}%` }} /></div>
+        <ul className="ledger-rows" aria-hidden={unknown || undefined}>
+          {unknown ? [0, 1, 2].map((row) => (
+            <li key={row}><span className="skeleton">anonymous donor</span><span className="skeleton">0.00 DASH</span></li>
+          )) : donations.slice(0, 3).map((donation) => (
             <li key={donation.position.toString()}>
               <span className="ledger-who">
-                <Redacted seed={donation.position} />
+                <Anonymous />
                 {donation.text ? <q>{donation.text}</q> : <span className="muted">gave</span>}
               </span>
               <span className="num">{formatDashShort(donation.credits)} DASH</span>
@@ -139,11 +146,15 @@ export function Home() {
   const counted = useRecent(listed);
   const { recent, total, count } = counted;
   const loading = query.isPending;
-  const settled = !loading && counted.settled;
+  const read = query.data !== undefined;
+  const keyless = listed.length > 0 && counted.listed.every((tally) => tally.status === 'unverified');
+  const settled = read && counted.settled && !keyless;
+  const uncounted = keyless ? 'no total to count' : undefined;
+  const countedNote = 'Counted in your browser from the fundraisers’ public viewing keys. Anyone can count it again.';
 
   const featured = useMemo(() => {
     const verified = listed.filter((campaign) => tallyOf(tallies, campaign).status !== 'unverified');
-    return verified.sort((a, b) => (tallies.get(b.id)?.donations.length ?? 0) - (tallies.get(a.id)?.donations.length ?? 0))[0] ?? null;
+    return verified.sort((a, b) => tallyOf(tallies, b).donations.length - tallyOf(tallies, a).donations.length)[0] ?? null;
   }, [listed, tallies]);
 
   return (
@@ -152,7 +163,7 @@ export function Home() {
         <div className="hero-copy">
           <h1>Give without a name. Raise with proof.</h1>
           <p className="hero-lede">
-            Raise DASH for a project you believe in or someone who needs it. Donors stay anonymous, the money goes straight to the organizer, and every total on the page can be counted again by anyone.
+            Raise DASH for a project you believe in or someone who needs it. Donors who pay from a shielded balance stay anonymous, the money goes straight to the organizer, and every total on the page can be counted again by anyone.
           </p>
           <div className="hero-actions">
             <Link className="btn btn-lg" to="/start">Start a fundraiser</Link>
@@ -165,7 +176,7 @@ export function Home() {
           </ul>
         </div>
         <div className="hero-art">
-          <HeroLedger campaign={featured} donations={featured ? (tallies.get(featured.id)?.donations ?? []) : []} />
+          <HeroLedger campaign={featured} tally={featured ? tallyOf(tallies, featured) : null} />
         </div>
       </section>
 
@@ -173,12 +184,12 @@ export function Home() {
         <div className="stats">
           <div className="stats-main">
             <p className="stats-label">Raised on {APP_NAME} so far</p>
-            <p className="stats-total num"><span className={settled ? undefined : 'skeleton'}>{formatDash(total, 4)}</span> <small>DASH</small></p>
-            <p className="stats-note">Counted in your browser from the fundraisers’ public viewing keys. Anyone can count it again.</p>
+            <p className="stats-total num"><Figure known={settled} note={uncounted}>{formatDash(total, 4)}</Figure> <small aria-hidden={settled ? undefined : true}>DASH</small></p>
+            <CountNote tallies={counted.listed} list={query} one={false} counted={countedNote} tone="night" />
           </div>
           <dl className="stats-side">
-            <div><dt>Private donations</dt><dd className="num"><span className={settled ? undefined : 'skeleton'}>{count.toLocaleString('en-US')}</span></dd></div>
-            <div><dt>Fundraisers live</dt><dd className="num"><span className={loading ? 'skeleton' : undefined}>{listed.length}</span></dd></div>
+            <div><dt>Donations counted</dt><dd className="num"><Figure known={settled} note={uncounted}>{count.toLocaleString('en-US')}</Figure></dd></div>
+            <div><dt>Fundraisers live</dt><dd className="num"><Figure known={read} note="not read yet">{listed.length}</Figure></dd></div>
           </dl>
         </div>
       </section>
@@ -213,7 +224,7 @@ export function Home() {
         <div className="container">
           <header className="night-head">
             <h2>How a donation travels</h2>
-            <p>Sealed from the moment it leaves the donor’s wallet. On the page it is an amount and a kind word, never a name.</p>
+            <p>Paid from a shielded balance, it is sealed from the moment it leaves the donor’s wallet. The page shows an amount and a message, and no sender.</p>
           </header>
           <Journey />
         </div>
@@ -221,9 +232,9 @@ export function Home() {
 
       <section className="section container split">
         <div>
-          <h2>One key. Read‑only.<br />Incoming only.</h2>
+          <h2>One key. Read‑only.<br />Anyone can check.</h2>
           <p className="split-lede">
-            An organizer who shares a viewing key lets the page count donations as they arrive. The key cannot spend, and it never shows who the organizer pays.
+            An organizer who shares a viewing key lets the page count donations as they arrive. The key cannot spend, and it cannot name a donor who gave from a shielded balance. It does show when the organizer’s wallet spends and how much it keeps.
           </p>
           <Link className="btn btn-secondary" to="/how-it-works#viewing-keys">How viewing keys work<Icon name="arrowRight" size={16} /></Link>
         </div>

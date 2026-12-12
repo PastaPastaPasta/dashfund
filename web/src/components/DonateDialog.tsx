@@ -121,7 +121,7 @@ export function DonateDialog({ campaign, checked, checkFailed, onRetry, open, on
           <span className="field-label">Message <small>optional</small></span>
           <input className="input" value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Good luck!" aria-invalid={messageTooLong} />
           <span className="field-hint donate-counter" data-tone={messageTooLong ? 'error' : undefined}>
-            <span>{messageTooLong ? 'That is too long for a payment note.' : 'Shown on the page without your name. Don’t write anything that identifies you.'}</span>
+            <span>{messageTooLong ? 'That is too long for a payment note.' : hasKey ? 'Shown on the page without your name. Don’t write anything that identifies you.' : 'Sent to the organizer. It becomes public if they publish a viewing key later, so don’t write anything that identifies you.'}</span>
             <span className="num">{messageBytes} / {MESSAGE_BYTES}</span>
           </span>
         </label>
@@ -149,7 +149,7 @@ export function DonateDialog({ campaign, checked, checkFailed, onRetry, open, on
 
         <ul className="donate-notes">
           <li><Icon name="eyeOff" size={18} />Pay from your shielded balance. A payment made straight from a public balance can be traced to it.</li>
-          <li><Icon name="clock" size={18} />Your donation shows up here about a minute after you send it.</li>
+          {hasKey ? <li><Icon name="clock" size={18} />Your donation shows up here about a minute after you send it.</li> : null}
           <li><Icon name="info" size={18} />Payments cannot be reversed, and nothing is deducted along the way.</li>
         </ul>
       </div>

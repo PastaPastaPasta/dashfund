@@ -9,7 +9,7 @@ export function HowItWorks() {
       <div className="container page narrow">
         <header className="page-head">
           <h1>How privacy works here</h1>
-          <p className="lede">A donation on {APP_NAME} is a shielded Dash payment. The chain proves it happened and hides who made it. The fundraiser’s viewing key then opens exactly two things for everyone to see: how much arrived, and what the donor wrote.</p>
+          <p className="lede">A donation on {APP_NAME} is a shielded Dash payment. The chain proves it happened and, when it is paid from a shielded balance, hides who made it. The fundraiser’s viewing key then lets everyone see how much arrived and what the donor wrote.</p>
         </header>
       </div>
 
@@ -26,12 +26,12 @@ export function HowItWorks() {
       <div className="container page narrow prose">
         <section id="viewing-keys">
           <h2>Viewing keys</h2>
-          <p>A shielded address comes with a set of keys. One of them, the incoming viewing key, can read payments arriving at the address and do nothing else. An organizer who publishes it lets every visitor’s browser count the donations for itself, so the total on the page is not something anyone has to take on trust.</p>
+          <p>A shielded address comes with a set of keys. One of them, the incoming viewing key, can read what the wallet’s shielded balance receives. It cannot spend. An organizer who publishes it lets every visitor’s browser count the donations for itself, so the total on the page is not something anyone has to take on trust. Counting takes a few seconds on a first visit; until it is done, the page shows the totals this site last published and says that it is checking them.</p>
           <KeyExplainer />
           <div className="notice notice-caution">
             <Icon name="alert" />
             <div>
-              <strong>Two things to know before publishing one.</strong> The key shows every payment the wallet’s shielded balance receives, not only donations to one address, and with them when the wallet spends and how much it keeps. So use a wallet kept for fundraising. And a key cannot be taken back once it is public.
+              <strong>Know this before publishing one.</strong> The key shows every payment the wallet’s shielded balance receives, not only donations to one address, and with them when the wallet spends and how much it keeps, which can be enough to work out how much it sent. Moving money into the shielded balance from a regular Dash address, a Platform address or an identity balance, or out to one, is public, and the key shows it was this wallet. The key also shows which addresses belong to the same shielded balance, so anyone who has another of them can tell it is the fundraiser’s. So use a wallet kept for fundraising. And a key cannot be taken back once it is public.
             </div>
           </div>
         </section>

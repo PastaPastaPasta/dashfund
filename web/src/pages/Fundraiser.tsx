@@ -3,11 +3,13 @@ import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthContext';
 import { signerOf } from '@/auth/session';
 import { CopyButton } from '@/components/CopyButton';
+import { CountNote } from '@/components/CountNote';
 import { Cover } from '@/components/Cover';
 import { Dialog } from '@/components/Dialog';
 import { DonateDialog } from '@/components/DonateDialog';
+import { Figure } from '@/components/Figure';
 import { Icon } from '@/components/Icon';
-import { Redacted } from '@/components/Redacted';
+import { Anonymous } from '@/components/Anonymous';
 import { useToast } from '@/components/Toast';
 import { APP_NAME, CONTACT_EMAIL } from '@/config';
 import { source } from '@/data';
@@ -48,7 +50,7 @@ function ReviewChip({ campaign }: { campaign: Campaign }) {
   const hasKey = countable(campaign);
   const checks: [boolean, string][] = [
     [true, 'A reviewer read this fundraiser and found it within the rules.'],
-    [hasKey, hasKey ? 'The address belongs to the published viewing key. Your browser checks this again before you donate.' : 'No viewing key is published, so the total cannot be counted.'],
+    [hasKey, hasKey ? 'The address belongs to the published viewing key. Your browser checks this again before you donate.' : 'No usable viewing key is published, so the total cannot be counted.'],
     [Boolean(review?.ownershipChecked), 'The organizer proved they can read payments to this address.'],
     [Boolean(review?.identityChecked), 'A reviewer spoke with the organizer.'],
     [Boolean(review?.evidenceChecked), 'A reviewer saw evidence for what the fundraiser says.'],
@@ -109,16 +111,16 @@ function Spending({ campaign }: { campaign: Campaign }) {
   );
 }
 
-function Words({ tally }: { tally: Tally }) {
+function Words({ tally, duplicate }: { tally: Tally; duplicate: boolean }) {
   const words = tally.donations.filter((donation) => donation.text);
   return (
     <section className="fblock">
       <h2>Words of support {words.length > 0 ? <span className="count num">{words.length}</span> : null}</h2>
       <p className="fnote">A donor can add a short message. It travels encrypted with the donation and is shown without a name.</p>
       {tally.status === 'unverified' ? (
-        <div className="words-empty">Messages cannot be shown because this fundraiser has not published a viewing key.</div>
+        <div className="words-empty">{duplicate ? 'Messages are not shown because this address already belongs to another fundraiser.' : 'Messages cannot be shown because this fundraiser has no usable viewing key.'}</div>
       ) : words.length === 0 ? (
-        <div className="words-empty">{tally.status === 'pending' ? <span className="skeleton">Looking for messages on Dash Platform</span> : 'No messages yet. Be the first to leave a few kind words with your donation.'}</div>
+        <div className="words-empty">{tally.basis === 'none' ? <span className="skeleton">Looking for messages on Dash Platform</span> : 'No messages yet. Be the first to leave a few kind words with your donation.'}</div>
       ) : (
         <ul className="words">
           {words.map((donation) => (
@@ -127,7 +129,7 @@ function Words({ tally }: { tally: Tally }) {
               <div>
                 <p className="words-text">{donation.text}</p>
                 <p className="words-meta">
-                  <Redacted seed={donation.position} />
+                  <Anonymous />
                   <span className="num">{formatDashShort(donation.credits)} DASH</span>
                   {donation.at ? <span>{timeAgo(donation.at)}</span> : null}
                 </p>
@@ -158,7 +160,7 @@ function VerifiedBox({ campaign, tally }: { campaign: Campaign; tally: Tally }) 
           <Icon name="info" />
           <span>
             <strong>{campaign.duplicate ? 'Total not shown' : 'Not verified'}</strong>
-            <span>{campaign.duplicate ? 'This address already belongs to another fundraiser.' : 'The organizer has not published a viewing key, so the total cannot be counted.'}</span>
+            <span>{campaign.duplicate ? 'This address already belongs to another fundraiser.' : 'This fundraiser has no usable viewing key, so the total cannot be counted.'}</span>
           </span>
         </div>
       </div>
@@ -176,7 +178,11 @@ function VerifiedBox({ campaign, tally }: { campaign: Campaign; tally: Tally }) 
       </button>
       {open ? (
         <div className="vbox-body">
-          <p>The organizer published a read-only key for this address. Your browser used it just now to open every payment sent here and add them up. Nobody had to be trusted for the number above.</p>
+          {tally.status === 'ready' ? (
+            <p>The organizer published a read-only key for this address. Your browser used it just now to open every payment sent here and add them up. Nobody had to be trusted for the number above.</p>
+          ) : (
+            <p>The organizer published a read-only key for this address. Your browser uses it to open every payment sent here and add them up, so nobody has to be trusted for the total. {tally.basis === 'published' ? 'Until it finishes, the total shown is the one this site published.' : ''}</p>
+          )}
           <dl className="vbox-facts">
             <div><dt>Key fingerprint</dt><dd className="mono">{keyFingerprint(campaign.viewingKey)}</dd></div>
             <div><dt>Address</dt><dd className="mono" title={campaign.address}>{middle(campaign.address, 12, 8)}</dd></div>
@@ -193,12 +199,12 @@ function VerifiedBox({ campaign, tally }: { campaign: Campaign; tally: Tally }) 
 
 function Recent({ tally }: { tally: Tally }) {
   if (tally.status === 'unverified') return null;
-  const loading = tally.status === 'pending' && tally.donations.length === 0;
+  const loading = tally.basis === 'none';
   return (
     <div className="recent">
       <h3>Recent donations</h3>
       {loading ? (
-        <ul>{[0, 1, 2].map((row) => <li key={row}><span className="skeleton">anonymous donor</span><span className="skeleton">0.00 DASH</span></li>)}</ul>
+        <ul aria-hidden="true">{[0, 1, 2].map((row) => <li key={row}><span className="skeleton">anonymous donor</span><span className="skeleton">0.00 DASH</span></li>)}</ul>
       ) : tally.donations.length === 0 ? (
         <p className="muted recent-empty">None yet. Yours can be the first.</p>
       ) : (
@@ -206,7 +212,7 @@ function Recent({ tally }: { tally: Tally }) {
           {tally.donations.slice(0, 6).map((donation) => (
             <li key={donation.position.toString()}>
               <span className="recent-who">
-                <Redacted seed={donation.position} />
+                <Anonymous />
                 {donation.at ? <span className="muted">{timeAgo(donation.at)}</span> : null}
               </span>
               <strong className="num">{formatDashShort(donation.credits)} DASH</strong>
@@ -220,8 +226,8 @@ function Recent({ tally }: { tally: Tally }) {
 
 function Sidebar({ campaign, tally, onDonate, onShare }: { campaign: Campaign; tally: Tally; onDonate(): void; onShare(): void }) {
   const total = raised(tally.donations);
-  const loading = tally.status === 'pending' && tally.donations.length === 0;
   const unverified = tally.status === 'unverified';
+  const loading = !unverified && tally.basis === 'none';
   const percent = campaign.goal ? percentOf(total, campaign.goal) : 0;
   return (
     <aside className="fside panel">
@@ -229,19 +235,19 @@ function Sidebar({ campaign, tally, onDonate, onShare }: { campaign: Campaign; t
         {unverified ? (
           <p className="fside-total fside-unknown">Total not published</p>
         ) : (
-          <p className="fside-total num"><span className={loading ? 'skeleton' : undefined}>{formatDash(total, 4)}</span> <small>DASH</small></p>
+          <p className="fside-total num"><Figure known={!loading} note="Total not counted yet">{formatDash(total, 4)}</Figure> <small aria-hidden={loading || undefined}>DASH</small></p>
         )}
         <p className="muted">{campaign.goal ? `raised of ${formatDashShort(campaign.goal)} DASH goal` : unverified ? 'No goal set' : 'raised so far'}</p>
       </div>
-      <div className="progress" data-size="lg" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(100, percent))} aria-label="Raised so far">
+      <div className="progress" data-size="lg" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={unverified || loading ? undefined : Math.round(Math.min(100, percent))} aria-label="Raised so far">
         <span style={{ width: `${unverified || loading ? 0 : Math.max(Math.min(100, percent), total > 0n ? 2 : 0)}%` }} />
       </div>
       <dl className="fside-stats">
-        <div><dt>Donations</dt><dd className="num">{unverified ? '–' : <span className={loading ? 'skeleton' : undefined}>{tally.donations.length}</span>}</dd></div>
-        <div><dt>Funded</dt><dd className="num">{unverified || !campaign.goal ? '–' : <span className={loading ? 'skeleton' : undefined}>{percent >= 10 ? Math.floor(percent) : Math.floor(percent * 10) / 10}%</span>}</dd></div>
+        <div><dt>Donations</dt><dd className="num">{unverified ? '–' : <Figure known={!loading}>{tally.donations.length}</Figure>}</dd></div>
+        <div><dt>Funded</dt><dd className="num">{unverified || !campaign.goal ? '–' : <Figure known={!loading}>{percent >= 10 ? Math.floor(percent) : Math.floor(percent * 10) / 10}%</Figure>}</dd></div>
         <div><dt>Running</dt><dd className="num">{campaign.createdAt ? plural(daysRunning(campaign.createdAt), 'day') : '–'}</dd></div>
       </dl>
-      {tally.status === 'stale' ? <p className="fside-stale"><Icon name="alert" size={16} />The latest donations could not be loaded. This total may be out of date.</p> : null}
+      {unverified ? null : <CountNote tallies={[tally]} one counted="Counted in your browser from the published viewing key. Anyone can count it again." />}
       <button type="button" className="btn btn-lg btn-block" disabled={campaign.closed || campaign.duplicate} onClick={onDonate}>
         <Icon name="heart" size={20} />{campaign.closed ? 'This fundraiser is closed' : 'Donate privately'}
       </button>
@@ -300,6 +306,7 @@ function ReportDialog({ campaign, open, onClose }: { campaign: Campaign; open: b
         <label className="field">
           <span className="field-label">What should the reviewer know? <small>optional</small></span>
           <textarea className="textarea" maxLength={500} value={details} onChange={(event) => setDetails(event.target.value)} />
+          <span className="field-hint">A report is public on Dash Platform, with the identity you sign in with. Don’t include anything private.</span>
         </label>
         <button type="submit" className="btn btn-block" disabled={busy}>{busy ? 'Sending the report' : session ? 'Send report' : 'Sign in and send report'}</button>
         {mail ? <p className="muted center">Or <a href={mail}>report it by email</a> without signing in.</p> : null}
@@ -317,7 +324,7 @@ function FundraiserSkeleton() {
         <div className="fcover"><div className="cover skeleton" /></div>
       </div>
       <aside className="fside panel">
-        <div className="fside-amount"><p className="fside-total"><span className="skeleton">0.0000 DASH</span></p><p><span className="skeleton">raised of 100 DASH goal</span></p></div>
+        <div className="fside-amount" aria-hidden="true"><p className="fside-total"><span className="skeleton">0.0000 DASH</span></p><p><span className="skeleton">raised of 100 DASH goal</span></p></div>
         <div className="progress" data-size="lg"><span style={{ width: 0 }} /></div>
         <button type="button" className="btn btn-lg btn-block" disabled>Donate privately</button>
       </aside>
@@ -441,7 +448,7 @@ export function Fundraiser() {
         </section>
 
         <Spending campaign={campaign} />
-        <Words tally={tally} />
+        <Words tally={tally} duplicate={Boolean(campaign.duplicate)} />
 
         <p className="freport">
           <button type="button" className="link-btn" onClick={() => setReporting(true)}><Icon name="flag" size={15} />Report this fundraiser</button>
@@ -450,7 +457,7 @@ export function Fundraiser() {
 
       <div className="fsticky">
         <div>
-          <strong className="num">{tally.status === 'unverified' ? 'Not verified' : `${formatDashShort(raised(tally.donations))} DASH`}</strong>
+          <strong className="num">{tally.status === 'unverified' ? 'Not verified' : <Figure known={tally.basis !== 'none'} note="Total not counted yet">{formatDashShort(raised(tally.donations))} DASH</Figure>}</strong>
           <span className="muted">{campaign.goal && tally.status !== 'unverified' ? `of ${formatDashShort(campaign.goal)}` : ''}</span>
         </div>
         <button type="button" className="btn" disabled={campaign.closed || campaign.duplicate} onClick={() => setDonating(true)}>Donate privately</button>

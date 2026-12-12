@@ -318,17 +318,9 @@
   min-height: 21px;
 }
 
-.fside-stale {
-  display: flex;
-  gap: 8px;
-  color: var(--caution);
+.fside .count-note {
+  margin-top: 0;
   font-size: 14px;
-  line-height: 1.4;
-}
-
-.fside-stale svg {
-  flex: none;
-  margin-top: 2px;
 }
 
 .vbox {
@@ -436,8 +428,9 @@
 
 .recent-who {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 2px 10px;
   min-width: 0;
   font-size: 14px;
 }
@@ -1362,10 +1355,6 @@
 }
 
 @media (max-width: 700px) {
-  .words-meta .redacted {
-    max-width: 3.4em;
-  }
-
   .own {
     grid-template-columns: minmax(0, 1fr);
   }

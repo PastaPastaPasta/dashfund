@@ -1,10 +1,13 @@
 import { CONTRACT_ID, CURATOR_ID, FIXTURE, NETWORK } from '@/config';
 import { fromHex, toHex } from '@/lib/bytes';
 import { isWebp } from '@/lib/image';
+import { decodeCache } from '@/lib/tally';
 import type { CampaignList } from './source';
+import type { Published } from './tallystore';
 import type { Campaign } from './types';
 
 const LIST_KEY = `dashfund:${NETWORK}:${CONTRACT_ID ?? 'none'}:${CURATOR_ID ?? 'open'}:list:v1`;
+export const TALLIES_KEY = `dashfund:${NETWORK}:${CONTRACT_ID ?? 'none'}:tallies:v3`;
 const COVER_CACHE = 'dashfund-covers-v1';
 
 type Stored = Omit<Campaign, 'viewingKey' | 'goal' | 'spending'> & { viewingKey: string | null; goal: string | null; spending: { label: string; credits: string }[] };
@@ -58,18 +61,42 @@ export function rememberList(list: CampaignList): void {
   }
 }
 
+export const SNAPSHOT_VERSION = 2;
+
+export interface Snapshot {
+  list: CampaignList | undefined;
+  published: Published | undefined;
+}
+
+/** What `scripts/snapshot.mjs` writes: the remembered list and the tally store's saved count, as this site stores them. */
+export function encodeSnapshot(parts: { listKey: string; list: string | null; talliesKey: string; tallies: string | null; takenAt: number }): string {
+  return JSON.stringify({ version: SNAPSHOT_VERSION, ...parts });
+}
+
+/** A snapshot written for this network and contract, or nothing when it is another format or for another site. */
+export function decodeSnapshot(text: string, keys: { listKey: string; talliesKey: string } = { listKey: LIST_KEY, talliesKey: TALLIES_KEY }): Snapshot | undefined {
+  try {
+    const snapshot = JSON.parse(text) as { version?: unknown; listKey?: unknown; list?: unknown; talliesKey?: unknown; tallies?: unknown; takenAt?: unknown };
+    if (snapshot.version !== SNAPSHOT_VERSION || typeof snapshot.takenAt !== 'number' || !Number.isFinite(snapshot.takenAt)) return undefined;
+    const list = snapshot.listKey === keys.listKey && typeof snapshot.list === 'string' ? decodeList(snapshot.list) : undefined;
+    const tallies = snapshot.talliesKey === keys.talliesKey && typeof snapshot.tallies === 'string' ? decodeCache(snapshot.tallies) : undefined;
+    const published = tallies ? { at: snapshot.takenAt, tallies } : undefined;
+    return { list, published };
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * The list as it was when the site was published (`snapshot.json`, written by
- * `scripts/snapshot.mjs`): what a first visit shows while the network is asked. Totals are
- * never taken from it; those are always counted here.
+ * The list and the totals as they were when the site was published (`snapshot.json`): what a
+ * first visit shows while the network is asked and the donations are counted here. The
+ * sample-data build reads `rehearsal` instead, when a browser test asked for one.
  */
-export async function fetchSnapshot(): Promise<CampaignList | undefined> {
-  if (FIXTURE) return undefined;
+export async function fetchSnapshot(rehearsal: string | null): Promise<Snapshot | undefined> {
+  if (FIXTURE) return rehearsal ? decodeSnapshot(rehearsal) : undefined;
   try {
     const response = await fetch(`${import.meta.env.BASE_URL}snapshot.json`);
-    if (!response.ok) return undefined;
-    const snapshot = (await response.json()) as { key?: string; list?: string };
-    return snapshot.key === LIST_KEY && typeof snapshot.list === 'string' ? decodeList(snapshot.list) : undefined;
+    return response.ok ? decodeSnapshot(await response.text()) : undefined;
   } catch {
     return undefined;
   }

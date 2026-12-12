@@ -2,12 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { bytesDigest } from './digest';
 import { source } from './index';
-import { fetchSnapshot, recallCover, recallList, rememberCover, rememberList } from './remembered';
-import type { CampaignList } from './source';
-import { tallyStore } from './tallies';
+import { recallCover, recallList, rememberCover, rememberList } from './remembered';
+import { snapshot, tallyStore } from './tallies';
 import type { Campaign, Organizer } from './types';
-
-let snapshot: Promise<CampaignList | undefined> | null = null;
 
 /** The fundraisers on show (and `linkedId`, when it is another), with their donations being found. */
 export function useCampaigns(linkedId?: string) {
@@ -29,8 +26,8 @@ export function useCampaigns(linkedId?: string) {
   const waiting = !linkedId && !query.data;
   useEffect(() => {
     if (!waiting) return;
-    snapshot ??= fetchSnapshot();
-    void snapshot.then((list) => {
+    void snapshot.then((taken) => {
+      const list = taken?.list;
       // Marked as never updated, so it counts as a remembered copy until the network answers.
       if (list && client.getQueryData(['campaigns', null]) === undefined) client.setQueryData(['campaigns', null], list, { updatedAt: 0 });
     });

@@ -64,7 +64,7 @@ function ReviewRow({ campaign, reports, onDone }: { campaign: Campaign; reports:
         <p>{campaign.summary}</p>
         <p className="rrow-facts">
           <span className={campaign.duplicate || tally.status === 'unverified' ? 'chip chip-caution' : 'chip chip-verified'}><Icon name="key" />{keyState}</span>
-          {tally.status !== 'unverified' ? <span className="chip">{formatDashShort(raised(tally.donations))} DASH in {plural(tally.donations.length, 'donation')}</span> : null}
+          {tally.status === 'unverified' ? null : tally.basis === 'none' ? <span className="chip">Counting donations…</span> : <span className="chip">{formatDashShort(raised(tally.donations))} DASH in {plural(tally.donations.length, 'donation')}{tally.basis === 'published' ? ', being checked' : ''}</span>}
           {campaign.review?.stale ? <span className="chip chip-caution">Edited since it was approved</span> : null}
           {reports.length > 0 ? <span className="chip chip-danger"><Icon name="flag" />{plural(reports.length, 'report')}</span> : null}
         </p>

@@ -16,21 +16,28 @@ export function raised(donations: Donation[]): bigint {
 
 export interface CachedTally {
   fingerprint: string;
+  /** The donations are exactly this key's among notes `[0, through)` of the pool. */
+  through: bigint;
   donations: Donation[];
 }
 
 export interface TallyCache {
-  /** The pool position a later scan resumes from. */
-  next: bigint;
+  /** The most notes a node has returned to the browser that stored this. */
+  size: bigint;
   campaigns: Map<string, CachedTally>;
 }
 
-/** What a finished scan stores: the cursor and each fundraiser's donations under its key fingerprint. */
+/** How far every total in `cache` is complete: the least `through`, or `size` when there are none. */
+export function coverage(cache: TallyCache): bigint {
+  return [...cache.campaigns.values()].reduce((low, { through }) => (through < low ? through : low), cache.size);
+}
+
 export function encodeCache(cache: TallyCache): string {
   const campaigns: Record<string, unknown> = {};
-  for (const [id, { fingerprint, donations }] of cache.campaigns) {
+  for (const [id, { fingerprint, through, donations }] of cache.campaigns) {
     campaigns[id] = {
       fingerprint,
+      through: through.toString(),
       donations: donations.map((donation) => ({
         position: donation.position.toString(),
         credits: donation.credits.toString(),
@@ -40,38 +47,42 @@ export function encodeCache(cache: TallyCache): string {
       })),
     };
   }
-  return JSON.stringify({ next: cache.next.toString(), campaigns });
+  return JSON.stringify({ size: cache.size.toString(), campaigns });
 }
 
-/** The stored scan, or an empty one when `text` is missing or not what `encodeCache` wrote. */
+const digits = (value: unknown): value is string => typeof value === 'string' && /^\d+$/.test(value);
+
+function decodeRow(entry: { fingerprint?: unknown; through?: unknown; donations?: unknown }, size: bigint): CachedTally {
+  if (typeof entry.fingerprint !== 'string' || !digits(entry.through) || !Array.isArray(entry.donations)) throw new Error('not a count');
+  const through = BigInt(entry.through);
+  if (through > size) throw new Error('beyond the pool');
+  const donations = (entry.donations as Record<string, unknown>[]).map((donation): Donation => {
+    const { position, credits, text, commitment, at } = donation;
+    if (!digits(position) || BigInt(position) >= through) throw new Error('bad position');
+    if (!digits(credits)) throw new Error('bad amount');
+    if (typeof commitment !== 'string' || !/^[0-9a-f]{64}$/.test(commitment)) throw new Error('bad commitment');
+    return { position: BigInt(position), credits: BigInt(credits), text: typeof text === 'string' ? text : null, commitment, at: typeof at === 'number' && Number.isFinite(at) ? at : null };
+  });
+  return { fingerprint: entry.fingerprint, through, donations };
+}
+
+/** What `encodeCache` wrote, without the counts that contradict themselves; empty when `text` is not such a document. */
 export function decodeCache(text: string | null): TallyCache {
-  const empty: TallyCache = { next: 0n, campaigns: new Map() };
-  if (!text) return empty;
+  const campaigns = new Map<string, CachedTally>();
   try {
-    const parsed = JSON.parse(text) as { next?: unknown; campaigns?: Record<string, { fingerprint: unknown; donations: Record<string, unknown>[] }> };
-    if (typeof parsed.next !== 'string' || !/^\d+$/.test(parsed.next) || typeof parsed.campaigns !== 'object' || !parsed.campaigns) return empty;
-    const campaigns = new Map<string, CachedTally>();
+    const parsed = JSON.parse(text ?? '') as { size?: unknown; campaigns?: unknown };
+    if (!digits(parsed.size) || typeof parsed.campaigns !== 'object' || !parsed.campaigns) return { size: 0n, campaigns };
+    const size = BigInt(parsed.size);
     for (const [id, entry] of Object.entries(parsed.campaigns)) {
-      campaigns.set(id, {
-        fingerprint: String(entry.fingerprint),
-        donations: entry.donations.map((donation) => {
-          const { position, credits, text: memo, commitment, at } = donation;
-          if (typeof position !== 'string' || !/^\d+$/.test(position)) throw new Error('bad position');
-          if (typeof credits !== 'string' || !/^\d+$/.test(credits)) throw new Error('bad amount');
-          if (typeof commitment !== 'string' || !/^[0-9a-f]{64}$/.test(commitment)) throw new Error('bad commitment');
-          return {
-            position: BigInt(position),
-            credits: BigInt(credits),
-            text: typeof memo === 'string' ? memo : null,
-            commitment,
-            at: typeof at === 'number' && Number.isFinite(at) ? at : null,
-          };
-        }),
-      });
+      try {
+        campaigns.set(id, decodeRow(entry ?? {}, size));
+      } catch {
+        // This count is unusable; the others still hold.
+      }
     }
-    return { next: BigInt(parsed.next), campaigns };
+    return { size, campaigns };
   } catch {
-    return empty;
+    return { size: 0n, campaigns };
   }
 }
 
