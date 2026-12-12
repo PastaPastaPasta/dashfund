@@ -103,7 +103,7 @@ test.describe('Fundraiser page', () => {
       for (const time of document.querySelectorAll('.recent-who .muted')) time.textContent = '12 minutes ago';
       for (const amount of document.querySelectorAll('.recent li strong')) amount.textContent = '0.1234 DASH';
     });
-    const card = (await page.locator('.recent ul').boundingBox())!;
+    const card = (await page.locator('aside.fside').boundingBox())!;
     const count = await rows.count();
     expect(count).toBeGreaterThan(0);
     for (let index = 0; index < count; index += 1) {
@@ -112,10 +112,11 @@ test.describe('Fundraiser page', () => {
       const amount = (await row.locator('strong').boundingBox())!;
       const time = (await row.locator('.recent-who .muted').boundingBox())!;
       expect(amount.x + amount.width, `row ${index} amount`).toBeLessThanOrEqual(card.x + card.width + 0.5);
-      expect(box.width, `row ${index} width`).toBeLessThanOrEqual(card.width + 0.5);
+      expect(box.x + box.width, `row ${index} edge`).toBeLessThanOrEqual(card.x + card.width + 0.5);
       expect(time.height, `row ${index} time`).toBeLessThan(26);
       expect(time.x + time.width, `row ${index} time edge`).toBeLessThanOrEqual(amount.x);
     }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   });
 
   test('unknown fundraiser id shows not-found state', async ({ page }) => {

@@ -9,7 +9,7 @@ export function HowItWorks() {
       <div className="container page narrow">
         <header className="page-head">
           <h1>How privacy works here</h1>
-          <p className="lede">A donation on {APP_NAME} is a shielded Dash payment. The chain proves it happened and hides who made it. The fundraiser’s viewing key then lets everyone see how much arrived and what the donor wrote.</p>
+          <p className="lede">A donation on {APP_NAME} is a shielded Dash payment. The chain proves it happened and, when it is paid from a shielded balance, hides who made it. The fundraiser’s viewing key then lets everyone see how much arrived and what the donor wrote.</p>
         </header>
       </div>
 

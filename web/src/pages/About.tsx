@@ -7,7 +7,7 @@ export function About() {
     <div className="container page narrow prose">
       <header className="page-head">
         <h1>Private giving, checked by people</h1>
-        <p className="lede">{APP_NAME} helps people raise DASH for projects and for personal needs. Donors stay anonymous. Organizers can prove what they raised with a read-only key. A person reads every fundraiser before it is listed.</p>
+        <p className="lede">{APP_NAME} helps people raise DASH for projects and for personal needs. Donors who pay from a shielded balance stay anonymous. Organizers can prove what they raised with a read-only key. A person reads every fundraiser before it is listed.</p>
       </header>
 
       <section>
@@ -31,7 +31,7 @@ export function About() {
 
       <section>
         <h2>What “Verified” means</h2>
-        <p>A verified fundraiser published an incoming viewing key. With it, anyone can count the donations arriving at the fundraiser’s address, and your browser does exactly that each time you open the page. On a first visit the page shows the totals this site last published while your browser counts them again, then replaces them with its own count. The key cannot move money and never shows who it is paid to.</p>
+        <p>A verified fundraiser published an incoming viewing key. With it, anyone can count the donations arriving at the fundraiser’s address, and your browser does exactly that each time you open the page. On a first visit the page shows the totals this site last published while your browser counts them again, then replaces them with its own count. The key cannot move money, and it does not show who the organizer pays from one shielded address to another.</p>
         <p><Link to="/how-it-works#viewing-keys">More about viewing keys</Link></p>
       </section>
 

@@ -163,7 +163,7 @@ export function Home() {
         <div className="hero-copy">
           <h1>Give without a name. Raise with proof.</h1>
           <p className="hero-lede">
-            Raise DASH for a project you believe in or someone who needs it. Donors stay anonymous, the money goes straight to the organizer, and every total on the page can be counted again by anyone.
+            Raise DASH for a project you believe in or someone who needs it. Donors who pay from a shielded balance stay anonymous, the money goes straight to the organizer, and every total on the page can be counted again by anyone.
           </p>
           <div className="hero-actions">
             <Link className="btn btn-lg" to="/start">Start a fundraiser</Link>
