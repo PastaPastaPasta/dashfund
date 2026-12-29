@@ -62,6 +62,8 @@ elif [ "$status" = 2 ]; then
   exit 0
 elif [ "$status" != 0 ]; then
   skip "the published version.json could not be read, so this build could not be compared with the site."
+  # No timed rebuild publishes this commit later, so the run must not look like it was published.
+  [ "${GITHUB_EVENT_NAME:-}" = schedule ] || exit 1
   exit 0
 fi
 theirs=$(jq -r '.commit // empty' <<< "$version" 2> /dev/null || true)
