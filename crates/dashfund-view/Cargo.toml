@@ -10,7 +10,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 orchard = { git = "https://github.com/dashpay/orchard.git", tag = "dashified-0.14.1", default-features = false, features = ["std"] }
-platform-encryption = { git = "https://github.com/dashpay/platform", tag = "v5.1.1" }
+platform-encryption = { git = "https://github.com/dashpay/platform", tag = "v5.1.3" }
 secp256k1 = { version = "0.33.1", features = ["std"] }
 bech32 = "0.11"
 thiserror = "1.0"
