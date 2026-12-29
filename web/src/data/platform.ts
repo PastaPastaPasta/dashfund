@@ -274,14 +274,24 @@ export const platformSource: DataSource = {
   async listCampaigns(linkedId): Promise<CampaignList> {
     const [{ sdk }] = await Promise.all([connect(), loadViewer()]);
     const approvals = CURATOR_ID ? await approvalsOf(sdk, CURATOR_ID) : null;
+    let unread = 0;
     const campaigns = approvals
-      ? (await Promise.all([...approvals.keys()].map((idHex) => fetchCampaign(sdk, fromHex(idHex)).catch(() => null)))).filter((campaign): campaign is Campaign => campaign !== null)
+      ? (
+          await Promise.all(
+            [...approvals.keys()].map((idHex) =>
+              fetchCampaign(sdk, fromHex(idHex)).catch(() => {
+                unread += 1;
+                return null;
+              }),
+            ),
+          )
+        ).filter((campaign): campaign is Campaign => campaign !== null)
       : await newest(sdk, PAGE);
     if (linkedId && !campaigns.some((campaign) => campaign.id === linkedId)) {
       const linked = await fetchCampaign(sdk, linkedId).catch(() => null);
       if (linked) campaigns.push(linked);
     }
-    return { campaigns: applyApprovals(campaigns, approvals), curated: Boolean(CURATOR_ID) };
+    return { campaigns: applyApprovals(campaigns, approvals), curated: Boolean(CURATOR_ID), ...(unread > 0 && { unread }) };
   },
 
   async listOwnCampaigns(ownerId) {

@@ -51,11 +51,12 @@ cat "${work}/pages/$file"
   let cwd;
   let fetched;
   let extra = {};
+  let status = 0;
   const run = (...args) => {
     const output = join(work, 'output');
     rmSync(output, { force: true });
     const result = spawnSync('bash', [script, ...args], { cwd, env: { ...process.env, PATH: `${join(work, 'bin')}:${process.env.PATH}`, GITHUB_REPOSITORY: 'owner/site', GITHUB_SHA: sha, GITHUB_OUTPUT: output, ...(fetched ? { PAGES_CHECKOUT: fetched } : {}), ...extra }, encoding: 'utf8' });
-    expect(result.status, result.stderr).toBe(0);
+    expect(result.status, result.stderr).toBe(status);
     let decision = null;
     try {
       decision = readFileSync(output, 'utf8').trim();
@@ -72,9 +73,33 @@ cat "${work}/pages/$file"
     expect(decide()).toBe('publish=true');
   });
 
-  it('does not publish when the site cannot be read', () => {
+  it('refreshes only the published commit from a timed rebuild, which runs no tests', () => {
+    extra = { GITHUB_EVENT_NAME: 'schedule' };
+    try {
+      expect(decide()).toBe('publish=false');
+      page('version.json', JSON.stringify({ commit: 'b'.repeat(40) }));
+      expect(decide()).toBe('publish=false');
+      page('version.json', JSON.stringify({ commit: SHA }));
+      page('snapshot.json', snapshot(2048, { a: [2048] }, 10));
+      ours(snapshot(2048, { a: [2048] }, 20));
+      expect(decide()).toBe('publish=true');
+    } finally {
+      extra = {};
+    }
+  });
+
+  it('does not publish when the site cannot be read, and fails unless a timed rebuild will try again', () => {
     writeFileSync(join(work, 'down'), '');
-    expect(decide()).toBe('publish=false');
+    status = 1;
+    try {
+      expect(decide()).toBe('publish=false');
+      status = 0;
+      extra = { GITHUB_EVENT_NAME: 'schedule' };
+      expect(decide()).toBe('publish=false');
+    } finally {
+      status = 0;
+      extra = {};
+    }
   });
 
   it('reads the site without gh when gh is not signed in', () => {
@@ -92,7 +117,7 @@ cat "${work}/pages/$file"
     mkdirSync(fetched);
     const git = (args, input) => {
       const result = spawnSync('git', args, { cwd: fetched, input, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.org', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.org' } });
-      expect(result.status, result.stderr).toBe(0);
+      expect(result.status, result.stderr).toBe(status);
       return result.stdout.trim();
     };
     try {
@@ -125,7 +150,7 @@ cat "${work}/pages/$file"
     mkdirSync(cwd);
     const git = (...args) => {
       const result = spawnSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.org', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.org' } });
-      expect(result.status, result.stderr).toBe(0);
+      expect(result.status, result.stderr).toBe(status);
       return result.stdout.trim();
     };
     git('init', '-q');

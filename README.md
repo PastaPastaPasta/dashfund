@@ -78,7 +78,8 @@ pnpm e2e           # browser tests against the sample-data build, desktop and ph
   was built (`scripts/snapshot.mjs`). A first visit shows them at once and says they are the
   published totals, then counts every fundraiser again from the start of the pool and shows
   only what it counted. Published totals are never stored as counted, and a fundraiser whose
-  address or key changed since gets none. CI rebuilds the site every hour to keep them recent.
+  address or key changed since gets none. CI rebuilds the published commit every
+  hour to keep them recent.
 - Counting runs on at least three workers, whatever the browser reports about its cores, and
   asks for the next chunk of notes while it decrypts the current one.
 
