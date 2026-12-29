@@ -2,7 +2,7 @@
 # Decides whether the site built in <dir> may replace the one on the gh-pages branch of
 # $GITHUB_REPOSITORY: a build of another commit than $GITHUB_SHA always may; another build of the
 # same commit only when its snapshot has totals complete over at least as much of the pool, taken
-# later. Writes publish=true or publish=false to $GITHUB_OUTPUT, and a notice saying why not.
+# later. A timed rebuild runs no tests, so it never publishes a commit the site does not carry. Writes publish=true or publish=false to $GITHUB_OUTPUT, and a notice saying why not.
 #   publish-check.sh --coverage   prints how far the published totals are complete, or nothing.
 # Totals are complete up to the least `through` of their counts, or their `size` when they hold none.
 # The branch is read from the checkout $PAGES_CHECKOUT fetched it into, when that is set; otherwise
@@ -54,14 +54,21 @@ skip() {
 
 status=0
 version=$(published version.json) || status=$?
-if [ "$status" = 2 ]; then
+if [ "$status" = 2 ] && [ "${GITHUB_EVENT_NAME:-}" != schedule ]; then
   publish
+  exit 0
+elif [ "$status" = 2 ]; then
+  skip "timed rebuilds run no tests, so they do not publish a site that has no version.json."
   exit 0
 elif [ "$status" != 0 ]; then
   skip "the published version.json could not be read, so this build could not be compared with the site."
   exit 0
 fi
 theirs=$(jq -r '.commit // empty' <<< "$version" 2> /dev/null || true)
+if [ "$theirs" != "$GITHUB_SHA" ] && [ "${GITHUB_EVENT_NAME:-}" = schedule ]; then
+  skip "timed rebuilds run no tests, so they only refresh a commit that is already published, and the site carries ${theirs:-an unknown commit}."
+  exit 0
+fi
 if [ "$theirs" != "$GITHUB_SHA" ]; then
   # True when either repository shows the first commit to be an ancestor of the second, by the history as it was
   # committed: replacement refs and grafts are left out. This repository is only read, and fetches nothing.

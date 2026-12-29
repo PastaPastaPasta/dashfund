@@ -72,6 +72,21 @@ cat "${work}/pages/$file"
     expect(decide()).toBe('publish=true');
   });
 
+  it('refreshes only the published commit from a timed rebuild, which runs no tests', () => {
+    extra = { GITHUB_EVENT_NAME: 'schedule' };
+    try {
+      expect(decide()).toBe('publish=false');
+      page('version.json', JSON.stringify({ commit: 'b'.repeat(40) }));
+      expect(decide()).toBe('publish=false');
+      page('version.json', JSON.stringify({ commit: SHA }));
+      page('snapshot.json', snapshot(2048, { a: [2048] }, 10));
+      ours(snapshot(2048, { a: [2048] }, 20));
+      expect(decide()).toBe('publish=true');
+    } finally {
+      extra = {};
+    }
+  });
+
   it('does not publish when the site cannot be read', () => {
     writeFileSync(join(work, 'down'), '');
     expect(decide()).toBe('publish=false');

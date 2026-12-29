@@ -20,6 +20,8 @@ export interface CampaignList {
   campaigns: Campaign[];
   /** Whether a curator's approvals decide what is listed. */
   curated: boolean;
+  /** Approved fundraisers left out because reading them failed. */
+  unread?: number;
 }
 
 /** Where fundraisers are read from and written to: Dash Platform, or sample data. */

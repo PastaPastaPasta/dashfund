@@ -37,6 +37,11 @@ describe('remembered list', () => {
     });
   });
 
+  it('says how many fundraisers could not be read, so a snapshot can refuse the list', () => {
+    expect(JSON.parse(encodeList({ curated: true, campaigns: [campaign], unread: 2 }))).toMatchObject({ unread: 2 });
+    expect(JSON.parse(encodeList({ curated: true, campaigns: [campaign] }))).not.toHaveProperty('unread');
+  });
+
   it('ignores text that is not a list it wrote', () => {
     expect(decodeList(null)).toBeUndefined();
     expect(decodeList('not json')).toBeUndefined();

@@ -19,7 +19,7 @@ export function encodeList(list: CampaignList): string {
     goal: campaign.goal == null ? null : campaign.goal.toString(),
     spending: campaign.spending.map((line) => ({ label: line.label, credits: line.credits.toString() })),
   }));
-  return JSON.stringify({ curated: list.curated, campaigns });
+  return JSON.stringify({ curated: list.curated, campaigns, ...(list.unread && { unread: list.unread }) });
 }
 
 export function decodeList(text: string | null): CampaignList | undefined {

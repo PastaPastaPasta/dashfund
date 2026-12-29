@@ -68,6 +68,22 @@ try {
   const page = await browser.newPage();
   await page.goto(base);
   await page.waitForFunction(() => Object.keys(localStorage).some((key) => key.endsWith(':list:v1')), null, { timeout: 180_000 });
+  // A list that leaves out fundraisers the node failed to return must not replace a whole one.
+  const listed = () =>
+    page.evaluate(() => {
+      const key = Object.keys(localStorage).find((name) => name.endsWith(':list:v1'));
+      return { key, unread: JSON.parse(localStorage.getItem(key)).unread ?? 0 };
+    });
+  for (let attempt = 1, found = await listed(); found.unread > 0; attempt += 1, found = await listed()) {
+    if (attempt === 4) {
+      console.error(`no snapshot: ${found.unread} fundraisers could not be read`);
+      await browser.close();
+      process.exit(1);
+    }
+    await page.evaluate((key) => localStorage.removeItem(key), found.key);
+    await page.reload();
+    await page.waitForFunction((key) => localStorage.getItem(key), found.key, { timeout: 60_000 });
+  }
   const { key, list, groups } = await page.evaluate(() => {
     const key = Object.keys(localStorage).find((name) => name.endsWith(':list:v1'));
     const list = localStorage.getItem(key);
