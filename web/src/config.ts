@@ -6,7 +6,7 @@ export const NETWORK: NetworkName = env.VITE_NETWORK === 'mainnet' ? 'mainnet' :
 export const TESTNET = NETWORK !== 'mainnet';
 
 /** In-memory sample data instead of Dash Platform: for design work and browser tests. */
-export const FIXTURE = env.VITE_FIXTURE === '1';
+export const FIXTURE = import.meta.env.VITE_FIXTURE === '1';
 
 const TESTNET_DEFAULTS = {
   contractId: '5xZgKsjeqK1f8cRgwZa5bF3hC1TakDC8CFff72JidVnE',

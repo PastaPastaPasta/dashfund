@@ -4,13 +4,19 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Rebuilds the published site so the totals its snapshot carries stay recent.
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# GitHub keeps one pending run per group and drops the one it replaces. Timed and manual
+# rebuilds get a group of their own, so they never take the place of a push waiting to run.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) && 'rebuild' || github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   BINARYEN: version_129
@@ -34,6 +40,7 @@ jobs:
           curl -fsSL "https://github.com/WebAssembly/binaryen/releases/download/$BINARYEN/binaryen-$BINARYEN-x86_64-linux.tar.gz" | tar xz -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/binaryen-$BINARYEN/bin" >> "$GITHUB_PATH"
       - name: Viewer tests
+        if: github.event_name != 'schedule'
         run: cargo test -p dashfund-view
       - name: Build the viewer for the browser
         run: ./scripts/build-wasm.sh
@@ -49,16 +56,19 @@ jobs:
         working-directory: web
         run: pnpm install --frozen-lockfile
       - name: Typecheck
+        if: github.event_name != 'schedule'
         working-directory: web
         run: pnpm typecheck
       - name: Unit tests
+        if: github.event_name != 'schedule'
         working-directory: web
         run: pnpm test
       - name: Browser tests
+        if: github.event_name != 'schedule'
         working-directory: web
         run: pnpm e2e
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: failure() && github.event_name != 'schedule'
         with:
           name: browser-test-results
           path: web/test-results
@@ -68,32 +78,80 @@ jobs:
         env:
           DASHFUND_BASE: /${{ github.event.repository.name }}/
           VITE_SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: pnpm exec vite build
+      # Without a snapshot the site still works: a first visit waits for the network and counts from scratch.
+      # A count must reach as far as the published totals do; without them, any count will do.
+      - name: Snapshot the list and the totals
+        working-directory: web
+        continue-on-error: true
+        timeout-minutes: 12
+        env:
+          DASHFUND_BASE: /${{ github.event.repository.name }}/
+          GH_TOKEN: ${{ github.token }}
         run: |
-          pnpm exec vite build
+          minimum=$(../scripts/publish-check.sh --coverage) || minimum=
+          [[ $minimum =~ ^[0-9]+$ ]] || minimum=
+          echo "published totals reach: ${minimum:-none}"
           pnpm exec vite preview --port 4391 --strictPort > /dev/null 2>&1 &
           for _ in $(seq 50); do curl -fs "http://localhost:4391$DASHFUND_BASE" > /dev/null && break; sleep 0.2; done
-          node scripts/snapshot.mjs "http://localhost:4391$DASHFUND_BASE" dist || echo "::warning::no snapshot: first visits wait for the network"
+          SNAPSHOT_MINIMUM=$minimum node scripts/snapshot.mjs "http://localhost:4391$DASHFUND_BASE" dist || { rm -rf dist/snapshot dist/snapshot.json; echo "::warning::no snapshot: first visits wait for the network"; }
+      - name: Finish the site
+        working-directory: web
+        run: |
           cp dist/index.html dist/404.html
           touch dist/.nojekyll
+          jq -n --arg commit "$GITHUB_SHA" '{commit: $commit}' > dist/version.json
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           name: site
           path: web/dist
           retention-days: 7
 
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    # One publish at a time, never cancelled half way.
+    concurrency:
+      group: deploy-pages
+      cancel-in-progress: false
     steps:
+      # A run of an older commit (a re-run, or one that was slower) must not publish over a newer build.
+      - name: Check this is still the tip of main
+        id: tip
+        env:
+          REPOSITORY: ${{ github.server_url }}/${{ github.repository }}.git
+        run: |
+          found=$(git ls-remote --exit-code "$REPOSITORY" refs/heads/main)
+          tip=${found%%[[:space:]]*}
+          if [ "$tip" = "$GITHUB_SHA" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Not publishing: main is now at ${tip:-an unknown commit}, and this run built $GITHUB_SHA."
+          fi
+      - uses: actions/checkout@v4
+        if: steps.tip.outputs.publish == 'true'
+        with:
+          sparse-checkout: scripts
       - uses: actions/download-artifact@v4
+        if: steps.tip.outputs.publish == 'true'
         with:
           name: site
           path: site
+      # A new commit always goes out; another build of the published commit only with newer totals complete over as much.
+      # The published branch is read here, inside the one-at-a-time deploy, so a slow or cached site cannot hide what is there.
+      - name: Check this build does not replace a better one
+        id: fresh
+        if: steps.tip.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/publish-check.sh site
       - uses: peaceiris/actions-gh-pages@v4
+        if: steps.fresh.outputs.publish == 'true'
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: site

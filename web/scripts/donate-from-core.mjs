@@ -7,9 +7,8 @@
  *   node scripts/donate-from-core.mjs <name> <address> [--text <memo>] --funded <txid>:<vout>
  */
 import { execFileSync } from 'node:child_process';
-import { StateTransition } from '@dashevo/evo-sdk';
 import { broadcastAssetLock, newKey, privateKeyHex, waitForChainLock } from './asset-lock.mjs';
-import { arg, connect, describeError, readState, statePath, writeState } from './lib.mjs';
+import { arg, broadcastShieldedTransition, connect, describeError, readState, statePath, writeState } from './lib.mjs';
 
 const [name, address] = process.argv.slice(2);
 if (!name || !address || name.startsWith('--') || address.startsWith('--')) {
@@ -57,17 +56,7 @@ try {
     maxBuffer: 16 * 1024 * 1024,
   }).trim();
   console.log(`broadcasting a ${transitionHex.length / 2} byte transition`);
-  const transition = StateTransition.fromHex(transitionHex);
-  let landedEarlier = false;
-  try {
-    await sdk.stateTransitions.broadcastStateTransition(transition);
-  } catch (error) {
-    // A re-run after a lost response finds the asset lock consumed: the first broadcast landed.
-    // This run's transition is a different one (fresh randomness), so there is nothing to wait for.
-    if (!/already (been )?(consumed|used|completely used)|AssetLock.*Consumed/i.test(describeError(error))) throw error;
-    landedEarlier = true;
-  }
-  if (!landedEarlier) await sdk.stateTransitions.waitForAffectedState(transition);
+  await broadcastShieldedTransition(sdk, transitionHex);
   state.done = true;
   save();
   console.log(JSON.stringify({ donated: true, address: state.address }));

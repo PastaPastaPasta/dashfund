@@ -26,6 +26,7 @@ test.describe('Report fundraiser', () => {
     await expect(dialog.getByRole('heading', { name: 'Report this fundraiser' })).toBeVisible();
 
     await dialog.getByRole('radio', { name: 'It pretends to be someone else' }).check();
+    await expect(dialog).toContainText('A report is public on Dash Platform, with the identity you sign in with.');
     await dialog.getByLabel(/^What should the reviewer know/).fill('The organizer handle does not match the project repository.');
     await dialog.getByRole('button', { name: 'Send report' }).click();
 
@@ -41,12 +42,10 @@ test.describe('Report fundraiser', () => {
     const dialog = page.locator('dialog[open]');
     await dialog.getByLabel(/^What should the reviewer know/).fill('Draft report details');
 
-    // Dismissing the confirm dialog keeps the report dialog open
     page.once('dialog', (confirm) => confirm.dismiss());
     await dialog.getByRole('button', { name: 'Close' }).click();
     await expect(dialog).toBeVisible();
 
-    // Accepting the confirm dialog closes it
     page.once('dialog', (confirm) => confirm.accept());
     await dialog.getByRole('button', { name: 'Close' }).click();
     await expect(dialog).toHaveCount(0);

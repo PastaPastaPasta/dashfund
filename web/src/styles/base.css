@@ -360,12 +360,18 @@ button {
 }
 
 /* The donor is the one thing nobody can read. */
-.redacted {
-  display: inline-block;
-  height: 0.78em;
-  border-radius: 3px;
-  background: var(--redact);
-  vertical-align: baseline;
+.anon {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  color: var(--ink-2);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.anon svg {
+  flex: none;
+  color: var(--muted);
 }
 
 /* Forms */

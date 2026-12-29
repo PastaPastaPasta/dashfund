@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CampaignCard, CampaignCardSkeleton } from '@/components/CampaignCard';
+import { CountNote } from '@/components/CountNote';
 import { Icon } from '@/components/Icon';
 import { useCampaigns } from '@/data/hooks';
 import { tallyOf, useTallies } from '@/data/tallies';
@@ -29,14 +30,17 @@ export function Explore() {
   const search = params.get('q') ?? '';
 
   const set = (name: string, value: string) => {
-    const next = new URLSearchParams(params);
+    // Read from the address bar, not this render: two changes in a row must both stick.
+    const next = new URLSearchParams(location.search);
     if (value) next.set(name, value);
     else next.delete(name);
     setParams(next, { replace: true });
   };
 
+  const all = useMemo(() => (query.data?.campaigns ?? []).filter((campaign) => campaign.reviewed !== false && !campaign.duplicate && !campaign.closed), [query.data]);
+  const listedTallies = useMemo(() => all.map((campaign) => tallyOf(tallies, campaign)), [all, tallies]);
+
   const listed = useMemo(() => {
-    const all = (query.data?.campaigns ?? []).filter((campaign) => campaign.reviewed !== false && !campaign.duplicate && !campaign.closed);
     const words = search.toLowerCase().split(/\s+/).filter(Boolean);
     const filtered = all.filter((campaign) => {
       if (kind && campaign.kind !== kind) return false;
@@ -47,12 +51,12 @@ export function Explore() {
     });
     const total = (id: string) => raised(tallies.get(id)?.donations ?? []);
     const count = (id: string) => tallies.get(id)?.donations.length ?? 0;
-    return [...filtered].sort((a, b) => {
+    return filtered.sort((a, b) => {
       if (sort === 'raised') return total(b.id) > total(a.id) ? 1 : total(b.id) < total(a.id) ? -1 : 0;
       if (sort === 'donations') return count(b.id) - count(a.id);
       return (b.createdAt ?? 0) - (a.createdAt ?? 0);
     });
-  }, [query.data, kind, category, sort, verifiedOnly, search, tallies]);
+  }, [all, kind, category, sort, verifiedOnly, search, tallies]);
 
   const used = useMemo(() => new Set((query.data?.campaigns ?? []).map((campaign) => campaign.category)), [query.data]);
 
@@ -93,9 +97,13 @@ export function Explore() {
         </label>
         <label className="check">
           <input type="checkbox" checked={verifiedOnly} onChange={(event) => set('verified', event.target.checked ? '1' : '')} />
-          <span>Verified totals only</span>
+          <span>With a public viewing key</span>
         </label>
       </div>
+
+      {query.isError && !query.data ? null : (
+        <CountNote tallies={listedTallies} list={query} one={false} counted="Counted in your browser from the fundraisers’ public viewing keys. Anyone can count them again." compact />
+      )}
 
       {query.isError && !query.data ? (
         <div className="empty">

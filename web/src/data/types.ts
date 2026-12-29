@@ -84,10 +84,19 @@ export interface Donation {
   at: number | null;
 }
 
+/** `pending` while a count is under way, `stale` when the last one failed. */
 export type TallyStatus = 'pending' | 'ready' | 'stale' | 'unverified';
+
+/**
+ * Where the donations on show come from: counted in this browser (now or on an earlier visit),
+ * the totals the site published when it was built, not yet counted here, or nowhere yet. With
+ * `none` the list is empty because nothing is known, not because nobody gave.
+ */
+export type TallyBasis = 'counted' | 'published' | 'none';
 
 export interface Tally {
   status: TallyStatus;
+  basis: TallyBasis;
   donations: Donation[];
 }
 

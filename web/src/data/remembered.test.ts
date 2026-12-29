@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { decodeList, encodeList } from './remembered';
+import { encodeCache } from '@/lib/tally';
+import { decodeList, decodeSnapshot, encodeList, encodeSnapshot, TALLIES_KEY } from './remembered';
 import type { Campaign } from './types';
 
 const campaign: Campaign = {
@@ -41,5 +42,42 @@ describe('remembered list', () => {
     expect(decodeList('not json')).toBeUndefined();
     expect(decodeList('{"campaigns":[{"id":1}]}')).toBeUndefined();
     expect(decodeList('{"campaigns":"x"}')).toBeUndefined();
+  });
+});
+
+describe('published snapshot', () => {
+  const keys = { listKey: 'list-key', talliesKey: 'tallies-key' };
+  const donations = [{ position: 8000n, credits: 250_000_000_000n, text: 'for the roof', commitment: 'cd'.repeat(32), at: 1_765_000_000_000 }];
+  const tallies = encodeCache({ size: 8539n, campaigns: new Map([['abc', { fingerprint: 'tdash1zexample:0102ff', through: 8539n, donations }]]) });
+
+  it('carries the list and the counted totals with when they were taken', () => {
+    const text = encodeSnapshot({ listKey: 'list-key', list: encodeList({ curated: true, campaigns: [campaign] }), talliesKey: 'tallies-key', tallies, takenAt: 1_765_400_000_000 });
+    expect(decodeSnapshot(text, keys)).toEqual({
+      list: { curated: true, campaigns: [campaign] },
+      published: { at: 1_765_400_000_000, tallies: { size: 8539n, campaigns: new Map([['abc', { fingerprint: 'tdash1zexample:0102ff', through: 8539n, donations }]]) } },
+    });
+  });
+
+  it('ignores totals written for another network or contract', () => {
+    const other = decodeSnapshot(encodeSnapshot({ listKey: 'list-key', list: null, talliesKey: 'other', tallies, takenAt: 1 }), keys);
+    expect(other).toEqual({ list: undefined, published: undefined });
+  });
+
+  it('takes no totals from a snapshot written for the earlier cache format', () => {
+    expect(TALLIES_KEY).toMatch(/:tallies:v3$/);
+    const earlier = encodeSnapshot({ listKey: 'list-key', list: null, talliesKey: TALLIES_KEY.replace(/v3$/, 'v2'), tallies: JSON.stringify({ next: '8192', size: '8539', campaigns: {} }), takenAt: 1 });
+    expect(decodeSnapshot(earlier, { listKey: 'list-key', talliesKey: TALLIES_KEY })).toEqual({ list: undefined, published: undefined });
+  });
+
+  it('keeps the size of the pool from a snapshot that has no fundraiser totals', () => {
+    const empty = decodeSnapshot(encodeSnapshot({ listKey: 'list-key', list: null, talliesKey: 'tallies-key', tallies: encodeCache({ size: 8539n, campaigns: new Map() }), takenAt: 5 }), keys);
+    expect(empty?.published).toEqual({ at: 5, tallies: { size: 8539n, campaigns: new Map() } });
+  });
+
+  it('ignores a snapshot in the earlier format, or one that is not a snapshot', () => {
+    expect(decodeSnapshot(JSON.stringify({ key: 'list-key', list: encodeList({ curated: true, campaigns: [campaign] }), takenAt: 1 }), keys)).toBeUndefined();
+    expect(decodeSnapshot(JSON.stringify({ version: 3, listKey: 'list-key', list: null, takenAt: 1 }), keys)).toBeUndefined();
+    expect(decodeSnapshot('<!doctype html>', keys)).toBeUndefined();
+    expect(decodeSnapshot(JSON.stringify({ version: 2, takenAt: 'yesterday' }), keys)).toBeUndefined();
   });
 });

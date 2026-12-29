@@ -2,10 +2,10 @@
  * Screenshots of a running build: node scripts/shots.mjs <baseUrl> <outDir> [filter]
  * Meant for the sample-data build (VITE_FIXTURE=1), where every state is reachable.
  */
-import { chromium } from 'playwright-core';
+import { launchBrowser } from './lib.mjs';
 
 const [base, out, filter] = process.argv.slice(2);
-const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome' });
+const browser = await launchBrowser();
 const sizes = { desktop: { width: 1440, height: 900 }, narrow: { width: 900, height: 800 }, mobile: { width: 390, height: 844 } };
 const problems = [];
 

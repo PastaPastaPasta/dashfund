@@ -3,7 +3,7 @@ import { CONTRACT_ID, CURATOR_ID, NETWORK, TESTNET } from '@/config';
 import { concatBytes, fromHex, toBytes, toHex } from '@/lib/bytes';
 import { isWebp, splitChunks } from '@/lib/image';
 import { settleSharedAddresses } from '@/lib/tally';
-import { decodeAddress, encodeAddress, loadViewer, openView } from '@/lib/viewer';
+import { checkView, decodeAddress, encodeAddress, loadViewer } from '@/lib/viewer';
 import { bytesDigest, campaignDigest } from './digest';
 import { NotConfiguredError, type CampaignList, type DataSource, type PoolNote, type Signer } from './source';
 import { decodeSpending, encodeSpending } from './spending';
@@ -68,15 +68,11 @@ function text(value: unknown, fallback = ''): string {
 
 /** A published key counts only when it is a real viewing key that reads this very address. */
 function usableKey(key: Uint8Array | null, address: string): Uint8Array | null {
-  if (key?.length !== 64) return null;
-  const opened = openView(key, address);
-  if ('error' in opened) return null;
-  opened.view.free();
-  return key;
+  return key?.length === 64 && checkView(key, address) === null ? key : null;
 }
 
 /** Needs the viewer loaded: it encodes the address and checks the key against it. */
-export function decodeCampaign(document: PlatformDocument): Campaign | null {
+function decodeCampaign(document: PlatformDocument): Campaign | null {
   const object = document.toObject() as Record<string, unknown>;
   const address = toBytes(object.address);
   if (!address || address.length !== 43) return null;
@@ -194,6 +190,21 @@ function applyApproval(campaign: Campaign, approval: Approval | undefined): Camp
   return campaign;
 }
 
+function applyApprovals(campaigns: Campaign[], approvals: Map<string, Approval> | null): Campaign[] {
+  return settleSharedAddresses(approvals ? campaigns.map((campaign) => applyApproval(campaign, approvals.get(campaign.idHex))) : campaigns);
+}
+
+async function deleteApproval(signingContext: Awaited<ReturnType<typeof signing>>, ownerId: string, campaignIdHex: string): Promise<void> {
+  const existing = (await approvalsOf(signingContext.sdk, ownerId)).get(campaignIdHex);
+  if (!existing) return;
+  await signingContext.sdk.documents.delete({
+    document: { id: existing.documentId, ownerId, dataContractId: contractId(), documentTypeName: 'approval' },
+    identityKey: signingContext.identityKey,
+    signer: signingContext.identitySigner,
+  });
+  writtenApprovals.set(`${ownerId}:${campaignIdHex}`, { removed: existing.documentId });
+}
+
 async function fetchCampaign(sdk: Sdk, id: string | Uint8Array): Promise<Campaign | null> {
   const document = await sdk.documents.get(contractId(), 'campaign', id as never);
   const read = document ? decodeCampaign(document) : null;
@@ -234,7 +245,7 @@ function documentOf(module: SdkModule, type: string, ownerId: string, data: Reco
   );
 }
 
-export function draftProperties(draft: CampaignDraft): Record<string, unknown> {
+function draftProperties(draft: CampaignDraft): Record<string, unknown> {
   const data: Record<string, unknown> = {
     title: draft.title.trim(),
     summary: draft.summary.trim(),
@@ -262,23 +273,15 @@ export const platformSource: DataSource = {
 
   async listCampaigns(linkedId): Promise<CampaignList> {
     const [{ sdk }] = await Promise.all([connect(), loadViewer()]);
-    let campaigns: Campaign[];
-    if (CURATOR_ID) {
-      const approvals = await approvalsOf(sdk, CURATOR_ID);
-      const fetched = await Promise.all([...approvals.keys()].map((idHex) => fetchCampaign(sdk, fromHex(idHex)).catch(() => null)));
-      campaigns = fetched.filter((campaign): campaign is Campaign => campaign !== null).map((campaign) => applyApproval(campaign, approvals.get(campaign.idHex)));
-      if (linkedId && !campaigns.some((campaign) => campaign.id === linkedId)) {
-        const linked = await fetchCampaign(sdk, linkedId).catch(() => null);
-        if (linked) campaigns.push(applyApproval(linked, approvals.get(linked.idHex)));
-      }
-    } else {
-      campaigns = await newest(sdk, PAGE);
-      if (linkedId && !campaigns.some((campaign) => campaign.id === linkedId)) {
-        const linked = await fetchCampaign(sdk, linkedId).catch(() => null);
-        if (linked) campaigns.push(linked);
-      }
+    const approvals = CURATOR_ID ? await approvalsOf(sdk, CURATOR_ID) : null;
+    const campaigns = approvals
+      ? (await Promise.all([...approvals.keys()].map((idHex) => fetchCampaign(sdk, fromHex(idHex)).catch(() => null)))).filter((campaign): campaign is Campaign => campaign !== null)
+      : await newest(sdk, PAGE);
+    if (linkedId && !campaigns.some((campaign) => campaign.id === linkedId)) {
+      const linked = await fetchCampaign(sdk, linkedId).catch(() => null);
+      if (linked) campaigns.push(linked);
     }
-    return { campaigns: settleSharedAddresses(campaigns), curated: Boolean(CURATOR_ID) };
+    return { campaigns: applyApprovals(campaigns, approvals), curated: Boolean(CURATOR_ID) };
   },
 
   async listOwnCampaigns(ownerId) {
@@ -288,15 +291,13 @@ export const platformSource: DataSource = {
       CURATOR_ID ? approvalsOf(sdk, CURATOR_ID) : null,
     ]);
     const read = documents.map(decodeCampaign).filter((campaign): campaign is Campaign => campaign !== null);
-    const campaigns = withWritten(read, writtenCampaigns, (campaign) => campaign.ownerId === ownerId);
-    return settleSharedAddresses(approvals ? campaigns.map((campaign) => applyApproval(campaign, approvals.get(campaign.idHex))) : campaigns);
+    return applyApprovals(withWritten(read, writtenCampaigns, (campaign) => campaign.ownerId === ownerId), approvals);
   },
 
   async listAllCampaigns() {
     const [{ sdk }] = await Promise.all([connect(), loadViewer()]);
     const [campaigns, approvals] = await Promise.all([newest(sdk, MAX_LISTED), CURATOR_ID ? approvalsOf(sdk, CURATOR_ID) : null]);
-    const marked = approvals ? campaigns.map((campaign) => applyApproval(campaign, approvals.get(campaign.idHex))) : campaigns;
-    return settleSharedAddresses(marked);
+    return applyApprovals(campaigns, approvals);
   },
 
   async listReports(): Promise<Report[]> {
@@ -388,24 +389,15 @@ export const platformSource: DataSource = {
   },
 
   async approve(signer, campaign, checks) {
-    const { sdk, module, identityKey, identitySigner } = await signing(signer);
-    const existing = (await approvalsOf(sdk, signer.identityId)).get(campaign.idHex);
-    if (existing) {
-      await sdk.documents.delete({
-        document: { id: existing.documentId, ownerId: signer.identityId, dataContractId: contractId(), documentTypeName: 'approval' },
-        identityKey,
-        signer: identitySigner,
-      });
-      writtenApprovals.set(`${signer.identityId}:${campaign.idHex}`, { removed: existing.documentId });
-    }
-    const address = fromHex(campaign.addressHex);
+    const context = await signing(signer);
+    await deleteApproval(context, signer.identityId, campaign.idHex);
     const digest = campaignDigest(campaign);
     const picture = campaign.cover ? await platformSource.cover(campaign.ownerId, campaign.cover.group, campaign.cover.chunks) : null;
     if (campaign.cover && !picture) throw new Error('The picture could not be read, so it cannot be reviewed. Try again in a moment.');
     const coverDigest = picture ? bytesDigest(picture) : null;
-    const document = documentOf(module, 'approval', signer.identityId, {
+    const document = documentOf(context.module, 'approval', signer.identityId, {
       campaignId: bs58.decode(campaign.id),
-      address,
+      address: fromHex(campaign.addressHex),
       revision: BigInt(campaign.revision),
       digest: fromHex(digest),
       ...(coverDigest ? { coverDigest: fromHex(coverDigest) } : {}),
@@ -413,22 +405,14 @@ export const platformSource: DataSource = {
       identityChecked: checks.identityChecked,
       evidenceChecked: checks.evidenceChecked,
     });
-    const created = await sdk.documents.create({ document, identityKey, signer: identitySigner });
+    const created = await context.sdk.documents.create({ document, identityKey: context.identityKey, signer: context.identitySigner });
     writtenApprovals.set(`${signer.identityId}:${campaign.idHex}`, {
       approval: { documentId: created.id.toBase58(), addressHex: campaign.addressHex, revision: campaign.revision, digest, coverDigest, ...checks, createdAt: Date.now() },
     });
   },
 
   async revokeApproval(signer, campaign) {
-    const { sdk, identityKey, identitySigner } = await signing(signer);
-    const existing = (await approvalsOf(sdk, signer.identityId)).get(campaign.idHex);
-    if (!existing) return;
-    await sdk.documents.delete({
-      document: { id: existing.documentId, ownerId: signer.identityId, dataContractId: contractId(), documentTypeName: 'approval' },
-      identityKey,
-      signer: identitySigner,
-    });
-    writtenApprovals.set(`${signer.identityId}:${campaign.idHex}`, { removed: existing.documentId });
+    await deleteApproval(await signing(signer), signer.identityId, campaign.idHex);
   },
 
   async report(signer, campaignId, reason, details) {

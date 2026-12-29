@@ -37,45 +37,26 @@ test.describe('Static pages, not-found route, and document landmarks', () => {
   });
 
   test('every main route has exactly one h1, a document title, and no horizontal overflow', async ({ page }) => {
-    const publicRoutes: { path: string; titleContains: string; waitFor: string }[] = [
+    const routes: { path: string; titleContains: string; waitFor: string; as?: 'organizer' | 'curator'; label?: string }[] = [
       { path: '/explore', titleContains: 'Dashfund', waitFor: 'a.ccard' },
       { path: `/f/${SAMPLE_IDS.market}`, titleContains: 'A Dash point of sale for market vendors in Accra', waitFor: '.words li' },
       { path: '/start', titleContains: 'Dashfund', waitFor: '.wizard' },
       { path: '/dashboard', titleContains: 'Dashfund', waitFor: '.empty' },
       { path: '/how-it-works', titleContains: 'Dashfund', waitFor: '.journey' },
       { path: '/about', titleContains: 'Dashfund', waitFor: '.prose' },
+      { path: '/dashboard', titleContains: 'Dashfund', waitFor: '.own-list .own', as: 'organizer', label: '/dashboard (signed in)' },
+      { path: `/dashboard/${SAMPLE_IDS.library}`, titleContains: 'Dashfund', waitFor: '.wizard', as: 'organizer' },
+      { path: '/review', titleContains: 'Dashfund', waitFor: '.rrow', as: 'curator', label: '/review (curator)' },
     ];
 
-    for (const route of publicRoutes) {
+    for (const route of routes) {
       await page.goto(route.path);
+      if (route.as) await signInAs(page, route.as);
       await expect(page.locator(route.waitFor).first()).toBeVisible();
       await expect(page.locator('h1'), `Expected exactly 1 h1 on ${route.path}`).toHaveCount(1);
       expect(await page.title(), `Expected title on ${route.path}`).toContain(route.titleContains);
-      await assertNoOverflow(page, route.path);
+      await assertNoOverflow(page, route.label ?? route.path);
     }
-
-    // Authenticated organizer routes: /dashboard and /dashboard/:id
-    await page.goto('/dashboard');
-    await signInAs(page, 'organizer');
-    await expect(page.locator('.own-list .own').first()).toBeVisible();
-    await expect(page.locator('h1')).toHaveCount(1);
-    expect(await page.title()).toContain('Dashfund');
-    await assertNoOverflow(page, '/dashboard (signed in)');
-
-    await page.goto(`/dashboard/${SAMPLE_IDS.library}`);
-    await signInAs(page, 'organizer');
-    await expect(page.locator('.wizard')).toBeVisible();
-    await expect(page.locator('h1')).toHaveCount(1);
-    expect(await page.title()).toContain('Dashfund');
-    await assertNoOverflow(page, `/dashboard/${SAMPLE_IDS.library}`);
-
-    // Authenticated curator route: /review
-    await page.goto('/review');
-    await signInAs(page, 'curator');
-    await expect(page.locator('.rrow').first()).toBeVisible();
-    await expect(page.locator('h1')).toHaveCount(1);
-    expect(await page.title()).toContain('Dashfund');
-    await assertNoOverflow(page, '/review (curator)');
   });
 
   test('Home route has exactly one h1, a document title, and no horizontal overflow', async ({ page }) => {

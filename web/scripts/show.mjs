@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs';
 import init, { CampaignView, addressFromBytes } from '../src/wasm/dashfund_view.js';
-import { NETWORK, connect, describeError, readState } from './lib.mjs';
+import { NETWORK, connect, describeError, hex, readState } from './lib.mjs';
 
 const CHUNK = 2048;
 const bytes = (value) => (value instanceof Uint8Array ? value : Array.isArray(value) ? Uint8Array.from(value) : null);
@@ -21,7 +21,7 @@ try {
   const approvals = curatorId
     ? [...(await sdk.documents.query({ dataContractId: contractId, documentTypeName: 'approval', where: [['$ownerId', '==', curatorId]], orderBy: [['campaignId', 'asc']], limit: 100 })).values()].filter(Boolean)
     : [];
-  const approved = new Map(approvals.map((document) => [Buffer.from(bytes(document.toObject().campaignId)).toString('hex'), Number(document.toObject().revision)]));
+  const approved = new Map(approvals.map((document) => [hex(bytes(document.toObject().campaignId)), Number(document.toObject().revision)]));
 
   const campaigns = documents.map((document) => {
     const object = document.toObject();

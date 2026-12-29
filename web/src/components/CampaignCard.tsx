@@ -21,20 +21,21 @@ export function CardTally({ campaign }: { campaign: Campaign }) {
       </div>
     );
   }
-  const loading = tally.status === 'pending' && tally.donations.length === 0;
+  const loading = tally.basis === 'none';
   const total = raised(tally.donations);
   const percent = campaign.goal ? Math.min(100, percentOf(total, campaign.goal)) : 0;
   return (
     <div className="card-tally">
-      <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)} aria-label="Raised so far">
+      <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={loading ? undefined : Math.round(percent)} aria-label="Raised so far">
         <span style={{ width: `${loading ? 0 : Math.max(percent, total > 0n ? 2 : 0)}%` }} />
       </div>
       <div className="card-tally-row">
-        <span className={loading ? 'card-raised skeleton' : 'card-raised'}>
+        <span className={loading ? 'card-raised skeleton' : 'card-raised'} aria-hidden={loading || undefined}>
           <strong className="num">{formatDashShort(total)} DASH</strong>
           {campaign.goal ? <span className="muted"> of {formatDashShort(campaign.goal)}</span> : <span className="muted"> raised</span>}
         </span>
-        <span className={loading ? 'muted skeleton' : 'muted'}>{plural(tally.donations.length, 'donation')}</span>
+        {loading ? <span className="sr-only">Total not counted yet</span> : null}
+        <span className={loading ? 'muted skeleton' : 'muted'} aria-hidden={loading || undefined}>{plural(tally.donations.length, 'donation')}</span>
       </div>
     </div>
   );

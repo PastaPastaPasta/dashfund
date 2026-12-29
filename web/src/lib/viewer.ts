@@ -79,6 +79,14 @@ export function openView(key: Uint8Array, address: string): { view: CampaignView
   }
 }
 
+/** Null when `key` reads `address`, or the reason the pair cannot be used. */
+export function checkView(key: Uint8Array, address: string): string | null {
+  const opened = openView(key, address);
+  if ('error' in opened) return opened.error;
+  opened.view.free();
+  return null;
+}
+
 /** Four groups of four hex digits that identify a viewing key to a person comparing two pages. */
 export function keyFingerprint(key: Uint8Array): string {
   return (toHex(sha256(key).slice(0, 8)).toUpperCase().match(/.{4}/g) ?? []).join(' ');
