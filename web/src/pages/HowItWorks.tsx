@@ -50,7 +50,7 @@ export function HowItWorks() {
           <h2>For organizers</h2>
           <ul className="bullets">
             <li><strong>Sign in with your Dash wallet.</strong> Your wallet adds a key to your identity that can only manage your fundraisers here, with a spending limit and an end date. {APP_NAME} never sees your other keys.</li>
-            <li><strong>Use the fundraising address your wallet gives you.</strong> In DashPay Desktop it is under Receive, Shielded, “Fundraising address and viewing key”.</li>
+            <li><strong>Use the fundraising address your wallet gives you.</strong> In DashPay Desktop it is under Receive, Shielded, “Set up a fundraiser”.</li>
             <li><strong>The money is yours the moment it arrives.</strong> It is in your wallet, not here. There is nothing to withdraw and no fee.</li>
             <li><strong>Edits go back to review.</strong> A review covers the exact version a reviewer read. Changing the story or the address sends the fundraiser back to the queue.</li>
           </ul>
