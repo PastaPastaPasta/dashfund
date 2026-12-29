@@ -423,7 +423,7 @@ export function FundraiserForm({ existing }: { existing?: Campaign }) {
             <div className="notice">
               <Icon name="wallet" />
               <div>
-                <strong>Where to find these.</strong> In DashPay Desktop, open Receive, choose Shielded, then “Fundraising address and viewing key”. It shows an address made for fundraising and the viewing key that goes with it. Copy both here.
+                <strong>Where to find these.</strong> In DashPay Desktop, open Receive, choose Shielded, then “Set up a fundraiser”. It gives you an address made for fundraising and the viewing key that goes with it. Copy both here.
               </div>
             </div>
             <Field label="Shielded address" error={showErrors && !form.address.trim() ? 'Add the address donations go to.' : receiving.addressError} hint="Donations go straight to this address.">
